@@ -126,11 +126,36 @@ export default function SimpleApp() {
   useEffect(() => {
     let active = true;
     const failure = (error: unknown) => { if (active) setNotice(String(error)); };
-    window.llama.loadSettings().then(async (value) => { if (!active) return; setSettings(value); if (value.themeColor) setThemeColor(value.themeColor); if (value.modelDirectories.length) await scan(value.modelDirectories, value.favorites, value.recentModels || []); }).catch(failure);
-    window.llama.listPresets().then((items) => { if (!active) return; const next = items.map(normalizePreset); setPresets(next); if (next[0]) setPreset(next[0]); }).catch(failure);
+    Promise.all([window.llama.loadSettings(), window.llama.listPresets(), window.llama.serverState()])
+      .then(async ([loadedSettings, loadedPresets, currentState]) => {
+        if (!active) return;
+        setSettings(loadedSettings);
+        if (loadedSettings.themeColor) setThemeColor(loadedSettings.themeColor);
+        const normalizedPresets = loadedPresets.map(normalizePreset);
+        setPresets(normalizedPresets);
+        if (normalizedPresets[0]) setPreset(normalizedPresets[0]);
+        setState(currentState);
+        if (loadedSettings.modelDirectories.length) {
+          await scan(loadedSettings.modelDirectories, loadedSettings.favorites, loadedSettings.recentModels || []);
+        }
+        if (active && loadedSettings.autoStartPresetId && currentState.status === 'stopped') {
+          const target = normalizedPresets.find((item) => item.id === loadedSettings.autoStartPresetId);
+          const targetEngine = target ? loadedSettings.engines.find((e) => e.id === target.engineId) : undefined;
+          if (target && targetEngine) {
+            setPreset(target);
+            setNotice(`正在自动启动预设：${target.name}`);
+            try {
+              const nextState = await window.llama.startServer({ engine: targetEngine, preset: target });
+              if (active) setState(nextState);
+            } catch (error) {
+              failure(error);
+            }
+          }
+        }
+      })
+      .catch(failure);
     const unsubscribeState = window.llama.onState((next) => { if (active) setState(next.status === 'failed' ? { ...next, diagnostic: next.diagnostic || diagnoseFailure(next.message || '服务启动失败') } : next); });
     const unsubscribeLog = window.llama.onLog(runtimeLogs.append);
-    window.llama.serverState().then((value) => { if (active) setState(value); }).catch(failure);
     const unhandled = (event: PromiseRejectionEvent) => { event.preventDefault(); failure(event.reason); };
     window.addEventListener('unhandledrejection', unhandled);
     return () => { active = false; scanToken.current++; if (typeof unsubscribeState === 'function') unsubscribeState(); if (typeof unsubscribeLog === 'function') unsubscribeLog(); window.removeEventListener('unhandledrejection', unhandled); };
@@ -234,6 +259,7 @@ export default function SimpleApp() {
 
   const changeThemeColor = async (color: ThemeColor) => { setThemeColor(color); localStorage.setItem('llamadesk-theme-color', color); await saveSettings({ ...settings, themeColor: color }); };
   const toggleMinimizeToTray = async (minimizeToTray: boolean) => { await saveSettings({ ...settings, minimizeToTray }); setNotice(minimizeToTray ? '已开启关闭窗口时最小化到托盘。' : '已关闭最小化到托盘，关闭窗口将直接退出。'); };
+  const changeAutoStart = async (autoStartPresetId: string) => { await saveSettings({ ...settings, autoStartPresetId }); setNotice(autoStartPresetId ? '已设置应用启动时自动拉起该预设。' : '已关闭启动时自动拉起服务。'); };
   const toggleTheme = () => { const next = theme === 'light' ? 'dark' : 'light'; setTheme(next); localStorage.setItem('llamadesk-theme', next); };
   const exportSettings = async () => { const ok = await window.llama.exportSettings(); if (ok) setNotice('设置已导出。'); };
   const importSettings = async () => { const imported = await window.llama.importSettings(); if (!imported) return; setSettings(imported); setThemeColor(imported.themeColor || 'violet'); if (imported.modelDirectories.length) await scan(imported.modelDirectories, imported.favorites, imported.recentModels || []); else clearModelScan(); setNotice('设置已导入，模型和引擎路径将按当前电脑实际情况重新验证。'); };
@@ -318,7 +344,7 @@ export default function SimpleApp() {
           )}
         </div>
       </header>
-      {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDuplicate={duplicatePreset} onDelete={deletePreset} onSave={savePreset} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} />}
+      {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} directories={settings.modelDirectories} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDuplicate={duplicatePreset} onDelete={deletePreset} onSave={savePreset} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} />}
       {page === 'models' && <ModelsView models={models} loading={modelsLoading} query={query} directories={settings.modelDirectories} onQuery={setQuery} onAddDirectory={addModels} onScan={() => scan()} onRemoveDirectory={removeModels} onUse={useModelAsset} onToggleFavorite={toggleFavorite} onCheck={checkModel} />}
       {page === 'server' && <ServerView state={state} preset={state.preset || preset} models={models} apiEndpoint={apiEndpoint} onStart={start} onStop={stop} onRestart={restart} onOpenWebUI={openWebUI} onCopy={copyText} onClearLogs={runtimeLogs.clear} onOpenLogs={openLogs} onClearDiskLogs={clearDiskLogs} />}
       {page === 'chat' && <PlaygroundView state={state} preset={state.preset || preset} models={models} onGoLaunch={() => setPage('launch')} onStart={start} />}
@@ -326,11 +352,13 @@ export default function SimpleApp() {
         <SettingsView
           settings={settings}
           engines={engines}
+          presets={presets}
           theme={theme}
           themeColor={themeColor}
           onThemeToggle={toggleTheme}
           onThemeColor={changeThemeColor}
           onToggleMinimizeToTray={toggleMinimizeToTray}
+          onChangeAutoStart={changeAutoStart}
           onAddEngine={addEngine}
           onRemoveEngine={removeEngine}
           onAddModels={addModels}

@@ -6,8 +6,8 @@ const aliases = {
 };
 
 const managedFlags = new Set([
-  '--model', '--model-draft', '--spec-type', '--host', '--port', '--ctx-size', '--gpu-layers',
-  '--parallel', '--temp', '--api-key', '--mmproj', '--lora', '--flash-attn', '--cache-type-k',
+  '--model', '--models-dir', '--models-max', '--model-draft', '--spec-type', '--host', '--port', '--ctx-size', '--gpu-layers',
+  '--parallel', '--temp', '--api-key', '--mmproj', '--lora', '--lora-scaled', '--flash-attn', '--cache-type-k',
   '--cache-type-v', '--batch-size', '--ubatch-size', '--threads', '--threads-batch', '--n-predict',
   '--top-k', '--top-p', '--min-p', '--dry-multiplier', '--load-mode', '--reasoning',
   '--reasoning-preserve', '--repeat-penalty',
@@ -74,7 +74,15 @@ function findConflictingArgument(text, activeFlags = managedFlags) {
 function buildServerArguments(preset) {
   const officialArgs = normalizeOfficialArgs(preset.officialArgs);
   const args = [];
-  if (preset.modelPath) args.push('-m', preset.modelPath);
+  const isRouter = preset.launchMode === 'router';
+  if (isRouter) {
+    if (preset.modelsDir) args.push('--models-dir', preset.modelsDir);
+    if (Number.isInteger(Number(preset.modelsMax)) && Number(preset.modelsMax) > 0) {
+      args.push('--models-max', String(Number(preset.modelsMax)));
+    }
+  } else if (preset.modelPath) {
+    args.push('-m', preset.modelPath);
+  }
   for (const [flag, value] of [
     ['--ctx-size', preset.contextSize],
     ['--gpu-layers', preset.gpuLayers],
@@ -85,9 +93,16 @@ function buildServerArguments(preset) {
     args.push(flag, String(value));
   }
 
-  if (preset.draftModelPath) args.push('--model-draft', preset.draftModelPath, '--spec-type', preset.speculativeType || '');
-  if (preset.mmprojPath) args.push('--mmproj', preset.mmprojPath);
-  for (const lora of preset.loraPaths || []) args.push('--lora', lora);
+  if (!isRouter) {
+    if (preset.draftModelPath) args.push('--model-draft', preset.draftModelPath, '--spec-type', preset.speculativeType || '');
+    if (preset.mmprojPath) args.push('--mmproj', preset.mmprojPath);
+    const loraScales = preset.loraScales || {};
+    for (const lora of preset.loraPaths || []) {
+      const scale = Number(loraScales[lora]);
+      if (Number.isFinite(scale) && scale !== 1) args.push('--lora-scaled', lora, String(scale));
+      else args.push('--lora', lora);
+    }
+  }
 
   for (const flag of ['--ctx-size', '--gpu-layers', '--parallel', '--temp']) {
     if (officialArgs[flag]?.enabled === false) {

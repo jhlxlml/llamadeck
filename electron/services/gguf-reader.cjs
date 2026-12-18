@@ -50,7 +50,7 @@ function readGguf(file, { tensors = false } = {}) {
     if (count > stat.size / 12 || info.tensorCount > stat.size / 24) throw Error('GGUF 元数据或 tensor 数量无效');
     for (let i = 0; i < count; i++) {
       const key = string(), type = u32();
-      const keep = /^general\./.test(key) || /context_length$|block_count$|adapter\.type$|clip\.has_.*encoder$/.test(key);
+      const keep = /^general\./.test(key) || /context_length$|block_count$|embedding_length$|attention\.head_count(?:_kv)?$|attention\.key_length$|adapter\.type$|clip\.has_.*encoder$/.test(key);
       const item = value(type, keep); if (keep && item !== undefined) metadata[key] = item;
     }
     if (tensors) {

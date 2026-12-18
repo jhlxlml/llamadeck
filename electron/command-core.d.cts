@@ -1,10 +1,14 @@
 type OfficialOption = { enabled: boolean; value: string; takesValue?: boolean };
 type PresetShape = {
+  launchMode?: 'single' | 'router';
+  modelsDir?: string;
+  modelsMax?: number;
   modelPath: string;
   draftModelPath?: string;
   speculativeType?: string;
   mmprojPath?: string;
   loraPaths?: string[];
+  loraScales?: Record<string, number>;
   host: string;
   port: number;
   apiKey: string;

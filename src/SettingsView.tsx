@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Diagnostic, Engine, Settings, ThemeColor } from './types';
+import type { Diagnostic, Engine, Preset, Settings, ThemeColor } from './types';
 import UiIcon from './UiIcon';
 
 const colors: { id: ThemeColor; label: string; color: string; soft: string }[] = [
@@ -10,11 +10,27 @@ const colors: { id: ThemeColor; label: string; color: string; soft: string }[] =
   { id: 'amber', label: '琥珀金', color: '#d97706', soft: '#fffbeb' },
 ];
 
-type SettingsViewProps = { settings: Settings; engines: Engine[]; theme: 'light' | 'dark'; themeColor: ThemeColor; onThemeToggle: () => void; onThemeColor: (color: ThemeColor) => void; onToggleMinimizeToTray: (enabled: boolean) => void; onAddEngine: () => void; onRemoveEngine: (engine: Engine) => void; onAddModels: () => void; onRemoveModels: (directory: string) => void; onExportSettings: () => void; onImportSettings: () => void; onExportWorkspace: () => void; onImportWorkspace: () => void; onOpenReleasePage: () => void; onRestoreBackup: () => void; onResetSettings: () => void };
+type SettingsViewProps = { settings: Settings; engines: Engine[]; presets: Preset[]; theme: 'light' | 'dark'; themeColor: ThemeColor; onThemeToggle: () => void; onThemeColor: (color: ThemeColor) => void; onToggleMinimizeToTray: (enabled: boolean) => void; onChangeAutoStart: (presetId: string) => void; onAddEngine: () => void; onRemoveEngine: (engine: Engine) => void; onAddModels: () => void; onRemoveModels: (directory: string) => void; onExportSettings: () => void; onImportSettings: () => void; onExportWorkspace: () => void; onImportWorkspace: () => void; onOpenReleasePage: () => void; onRestoreBackup: () => void; onResetSettings: () => void };
 
-export default function SettingsView({ settings, engines, theme, themeColor, onThemeToggle, onThemeColor, onToggleMinimizeToTray, onAddEngine, onRemoveEngine, onAddModels, onRemoveModels, onExportSettings, onImportSettings, onExportWorkspace, onImportWorkspace, onOpenReleasePage, onRestoreBackup, onResetSettings }: SettingsViewProps) {
+export default function SettingsView({ settings, engines, presets, theme, themeColor, onThemeToggle, onThemeColor, onToggleMinimizeToTray, onChangeAutoStart, onAddEngine, onRemoveEngine, onAddModels, onRemoveModels, onExportSettings, onImportSettings, onExportWorkspace, onImportWorkspace, onOpenReleasePage, onRestoreBackup, onResetSettings }: SettingsViewProps) {
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [diagLoading, setDiagLoading] = useState(false);
+  const [releaseInfo, setReleaseInfo] = useState<{ tag: string; url: string; publishedAt: string } | null>(null);
+  const [releaseChecking, setReleaseChecking] = useState(false);
+  const [releaseError, setReleaseError] = useState('');
+
+  const checkRelease = async () => {
+    if (typeof window.llama?.checkEngineRelease !== 'function') return;
+    setReleaseChecking(true);
+    setReleaseError('');
+    try {
+      setReleaseInfo(await window.llama.checkEngineRelease());
+    } catch (error) {
+      setReleaseError(String(error));
+    } finally {
+      setReleaseChecking(false);
+    }
+  };
 
   const runDiagnostics = async () => {
     if (typeof window.llama?.runDiagnostics !== 'function') return;
@@ -46,9 +62,40 @@ export default function SettingsView({ settings, engines, theme, themeColor, onT
         />
         <span>关闭主窗口时最小化到系统托盘（保持本地 API 服务在后台运行，从托盘右键菜单彻底退出）</span>
       </label>
+      <div className="s-autostart-row">
+        <span>启动应用时自动拉起预设</span>
+        <select
+          aria-label="启动应用时自动拉起预设"
+          value={settings.autoStartPresetId || ''}
+          onChange={(event) => onChangeAutoStart(event.target.value)}
+        >
+          <option value="">关闭（手动启动）</option>
+          {presets.map((item) => (
+            <option key={item.id} value={item.id}>{item.name}</option>
+          ))}
+        </select>
+      </div>
     </section>
     <section className="s-card s-directory-card">
-      <div className="s-section-heading"><h2 className="s-section-title"><UiIcon name="engine" />引擎目录</h2><button className="s-inline-link" onClick={onOpenReleasePage} title="打开 llama.cpp GitHub Releases">官方发布页<UiIcon name="external" size={13} /></button></div>
+      <div className="s-section-heading">
+        <h2 className="s-section-title"><UiIcon name="engine" />引擎目录</h2>
+        <div className="s-settings-buttons">
+          <button type="button" className="s-inline-link" disabled={releaseChecking} onClick={() => void checkRelease()}>
+            <UiIcon name="refresh" size={13} />
+            {releaseChecking ? '检查中…' : '检查新版本'}
+          </button>
+          <button className="s-inline-link" onClick={onOpenReleasePage} title="打开 llama.cpp GitHub Releases">
+            官方发布页<UiIcon name="external" size={13} />
+          </button>
+        </div>
+      </div>
+      {releaseInfo && (
+        <div className="s-release-banner" role="status">
+          <span>官方最新构建：<strong>{releaseInfo.tag}</strong>{releaseInfo.publishedAt ? ` · ${new Date(releaseInfo.publishedAt).toLocaleDateString()}` : ''}</span>
+          <button type="button" onClick={onOpenReleasePage}>前往下载</button>
+        </div>
+      )}
+      {releaseError && <small className="s-command-error">{releaseError}</small>}
       <button onClick={onAddEngine}><UiIcon name="folder-plus" size={16} />添加 llama.cpp 目录</button>
       <div className="s-directory-list">{engines.map((engine) => <div className="s-row" key={engine.id}><span><b>{engine.name} · {(engine.kind || 'unknown').toUpperCase()}{!engine.valid && ' · 无效'}</b><small title={engine.executablePath || engine.path}>{engine.executablePath || engine.path}</small><small title={engine.version || engine.message}>{engine.version || engine.message}</small></span><button onClick={() => onRemoveEngine(engine)}>移除</button></div>)}{!engines.length && <p className="s-directory-empty">尚未添加引擎，选择包含 llama-server.exe 的目录。</p>}</div>
     </section>

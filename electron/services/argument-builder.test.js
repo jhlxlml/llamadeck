@@ -62,4 +62,23 @@ describe('server argument builder', () => {
     expect(findConflictingArgument('-ngl=999', managed)).toBe('-ngl=999');
     expect(findConflictingArgument('--jinja', managed)).toBeUndefined();
   });
+
+  it('supports router multi-model mode and scaled LoRA arguments', () => {
+    const fakeFs = { existsSync: () => true };
+    const routerArgs = buildServerArgs(
+      { launchMode: 'router', modelsDir: 'D:\\Models', modelsMax: 3, modelPath: '', host: '127.0.0.1', port: 8080, contextSize: 8192, gpuLayers: -1, parallel: 1, temperature: 0.8, loraPaths: [], officialArgs: {} },
+      { fs: fakeFs },
+    );
+    expect(routerArgs).toContain('--models-dir');
+    expect(routerArgs).toContain('D:\\Models');
+    expect(routerArgs).toContain('--models-max');
+    expect(routerArgs).toContain('3');
+    expect(routerArgs).not.toContain('-m');
+
+    const loraArgs = buildServerArgs(
+      { modelPath: 'a.gguf', host: '127.0.0.1', port: 8080, contextSize: 4096, gpuLayers: -1, parallel: 1, temperature: 0.8, loraPaths: ['l1.gguf', 'l2.gguf'], loraScales: { 'l2.gguf': 0.6 }, officialArgs: {} },
+      { fs: fakeFs },
+    );
+    expect(loraArgs).toEqual(expect.arrayContaining(['--lora', 'l1.gguf', '--lora-scaled', 'l2.gguf', '0.6']));
+  });
 });

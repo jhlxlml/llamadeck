@@ -139,6 +139,12 @@ function scan() {
 
         const stat = fs.statSync(file);
         const context = Object.entries(data).find(([key]) => /context_length$/.test(key))?.[1];
+        const blockCount = Number(Object.entries(data).find(([key]) => /block_count$/.test(key))?.[1]) || undefined;
+        const headCount = Number(Object.entries(data).find(([key]) => /attention\.head_count$/.test(key))?.[1]) || undefined;
+        const kvHeads = Number(Object.entries(data).find(([key]) => /attention\.head_count_kv$/.test(key))?.[1]) || headCount;
+        const embLength = Number(Object.entries(data).find(([key]) => /embedding_length$/.test(key))?.[1]) || undefined;
+        const keyLength = Number(Object.entries(data).find(([key]) => /attention\.key_length$/.test(key))?.[1]) || undefined;
+        const headDim = keyLength || (embLength && headCount ? Math.round(embLength / headCount) : undefined);
         const filenameContext = item.name.match(/(?:ctx|context|[-_.])([0-9]{2,6})k(?:[-_.]|$)/i);
         const quantMatch = item.name.match(/(?:^|[-_.\s])(q[1-8](?:_[a-z0-9]+){0,3}|iq[1-4](?:_[a-z0-9]+){0,3}|tq[12]_0|mxfp4|nvfp4|f16|f32|bf16)(?:[-_.\s]|$)/i);
         const parameters = Number(data['general.parameter_count']) || info.parameters;
@@ -157,6 +163,9 @@ function scan() {
           architecture: data['general.architecture'],
           quantization: fileTypeLabels[data['general.file_type']] || quantMatch?.[1].toUpperCase(),
           contextLength: Number(context) || (filenameContext ? Number(filenameContext[1]) * 1024 : undefined),
+          blockCount,
+          kvHeads,
+          headDim,
           parameterCount,
           estimatedMemoryMB: Math.ceil((stat.size / 1048576) * 1.2 + 4096 * 0.02),
           metadataError: info.error,

@@ -19,6 +19,11 @@ function validateArguments(args, definitions) {
     if (!takesValue) { if (inline) throw Error(`${rawFlag} 是无需值的开关`); continue; }
     const value = inline ? token.slice(equal + 1) : args[++index];
     if (value === undefined || value === '' || /^--?[a-z]/i.test(value)) throw Error(`${rawFlag} 缺少参数值`);
+    if (flag === '--lora-scaled') {
+      const scale = args[++index];
+      if (scale === undefined || scale === '' || !Number.isFinite(Number(scale))) throw Error(`${rawFlag} 需要有效的缩放系数`);
+      continue;
+    }
     if (definition?.type === 'number' && !Number.isFinite(Number(value))) throw Error(`${rawFlag} 需要数值`);
     if (definition?.type === 'enum') {
       const choices = (definition.valueHint || '').replace(/[<>\[\]]/g, '').split('|');

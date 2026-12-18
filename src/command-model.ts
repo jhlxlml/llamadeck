@@ -19,6 +19,9 @@ export function applyCommand(text: string, preset: Preset) {
   }
   const next: Preset = {
     ...preset,
+    launchMode: 'single',
+    modelsDir: '',
+    modelsMax: 2,
     modelPath: '',
     draftModelPath: '',
     speculativeType: 'none',
@@ -26,6 +29,7 @@ export function applyCommand(text: string, preset: Preset) {
     port: 8080,
     mmprojPath: '',
     loraPaths: [],
+    loraScales: {},
     apiKey: '',
     extraArgs: '',
     officialArgs,
@@ -44,7 +48,13 @@ export function applyCommand(text: string, preset: Preset) {
     const candidate = tokens[index + 1];
     if (!value && candidate && !/^--?[a-z]/i.test(candidate)) value = tokens[++index];
     if (flag === '--model') next.modelPath = value;
-    else if (flag === '--model-draft') next.draftModelPath = value;
+    else if (flag === '--models-dir') {
+      next.launchMode = 'router';
+      next.modelsDir = value;
+    } else if (flag === '--models-max') {
+      if (!value || !Number.isInteger(Number(value)) || Number(value) < 1) throw Error('--models-max 需要正整数');
+      next.modelsMax = Number(value);
+    } else if (flag === '--model-draft') next.draftModelPath = value;
     else if (flag === '--spec-type') next.speculativeType = value as Preset['speculativeType'];
     else if (flag === '--host') next.host = value || next.host;
     else if (flag === '--port') {
@@ -53,6 +63,13 @@ export function applyCommand(text: string, preset: Preset) {
     } else if (flag === '--api-key') next.apiKey = value;
     else if (flag === '--mmproj') next.mmprojPath = value;
     else if (flag === '--lora' && value) next.loraPaths.push(value);
+    else if (flag === '--lora-scaled' && value) {
+      const scaleToken = tokens[index + 1];
+      if (!scaleToken || !Number.isFinite(Number(scaleToken))) throw Error('--lora-scaled 需要缩放系数');
+      index += 1;
+      next.loraPaths.push(value);
+      next.loraScales = { ...(next.loraScales || {}), [value]: Number(scaleToken) };
+    }
     else if (['--ctx-size', '--gpu-layers', '--parallel', '--temp'].includes(flag)) {
       if (!value || !Number.isFinite(Number(value))) throw Error(`${flag} 需要有效数值`);
       const field = (

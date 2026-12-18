@@ -1,7 +1,7 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, Tray } = require('electron');
 const { spawn, execFile } = require('child_process');
 const { Worker } = require('worker_threads');
-const fs = require('fs'); const path = require('path'); const net = require('net'); const http = require('http'); const crypto = require('crypto');
+const fs = require('fs'); const path = require('path'); const net = require('net'); const http = require('http'); const https = require('https'); const crypto = require('crypto');
 const { formatCommand } = require('./command-core.cjs');
 const { parseHelp } = require('./help-parser.cjs');
 const { terminateProcessTree } = require('./services/process-manager.cjs');
@@ -107,11 +107,24 @@ async function validateLaunch(input) {
   const settings = json('settings.json', {});
   const engineRegistered = settings.engines.some(item => item.id === engine?.id && typeof engine?.path === 'string' && path.resolve(item.path).toLowerCase() === path.resolve(engine.path).toLowerCase());
   checks.push({ name: '引擎注册', ok: engineRegistered, detail: engineRegistered ? '已添加引擎目录' : '该引擎已移除或尚未添加', advice: '在设置中重新添加引擎目录。' });
-  for (const [name, file] of [['主模型', preset.modelPath], ['Draft 模型', preset.draftModelPath], ['mmproj', preset.mmprojPath], ...preset.loraPaths.map(file => ['LoRA', file])]) {
-    if (!file && name !== '主模型') continue;
-    let valid = false;
-    try { valid = Boolean(file && fs.statSync(file).isFile() && registered(file, settings.modelDirectories)); } catch {}
-    checks.push({ name, ok: valid, detail: file || '未选择模型', advice: '文件必须存在且属于当前已添加的模型目录。' });
+  const isRouter = preset.launchMode === 'router';
+  if (isRouter) {
+    let dirValid = false;
+    try {
+      dirValid = Boolean(
+        preset.modelsDir &&
+          fs.statSync(preset.modelsDir).isDirectory() &&
+          settings.modelDirectories.some(dir => path.resolve(dir).toLowerCase() === path.resolve(preset.modelsDir).toLowerCase()),
+      );
+    } catch {}
+    checks.push({ name: '路由模型目录', ok: dirValid, detail: preset.modelsDir || '未选择模型目录', advice: '目录必须存在且属于当前已添加的模型目录。' });
+  } else {
+    for (const [name, file] of [['主模型', preset.modelPath], ['Draft 模型', preset.draftModelPath], ['mmproj', preset.mmprojPath], ...preset.loraPaths.map(file => ['LoRA', file])]) {
+      if (!file && name !== '主模型') continue;
+      let valid = false;
+      try { valid = Boolean(file && fs.statSync(file).isFile() && registered(file, settings.modelDirectories)); } catch {}
+      checks.push({ name, ok: valid, detail: file || '未选择模型', advice: '文件必须存在且属于当前已添加的模型目录。' });
+    }
   }
   const validPort = Number.isInteger(preset.port) && preset.port > 0 && preset.port < 65536;
   const validHost = ['127.0.0.1', '0.0.0.0'].includes(preset.host);
@@ -145,6 +158,13 @@ const controller = new ServerController({
     // Registration may change while asynchronous help/port checks are pending.
     const latestSettings = json('settings.json', {});
     if (!latestSettings.engines.some(item => item.id === input.engine.id && path.resolve(item.path).toLowerCase() === path.resolve(input.engine.path).toLowerCase())) throw Error('准备启动期间引擎目录已移除，请重新选择。');
+    if (result.preset.launchMode === 'router') {
+      if (!latestSettings.modelDirectories.some(dir => path.resolve(dir).toLowerCase() === path.resolve(result.preset.modelsDir).toLowerCase())) {
+        throw Error('准备启动期间路由模型目录已移除，请重新选择。');
+      }
+      lastLaunchApiKey = result.preset.apiKey || '';
+      return { ...result, cwd: path.dirname(result.executable), endpoint: `http://${result.preset.host}:${result.preset.port}`, probeEndpoint: `http://127.0.0.1:${result.preset.port}`, timeoutMs: 90 * 1000 };
+    }
     for (const file of [result.preset.modelPath, result.preset.draftModelPath, result.preset.mmprojPath, ...result.preset.loraPaths].filter(Boolean)) {
       if (!registered(file, latestSettings.modelDirectories)) throw Error('准备启动期间模型目录已移除，请重新选择。');
     }
@@ -178,7 +198,34 @@ function setupTray(icon) {
   } catch {}
 }
 
-function createWindow() { Menu.setApplicationMenu(null); const icon = app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(app.getAppPath(), 'build', 'icon.png'); setupTray(icon); win = new BrowserWindow({ show: !smokeTest || devSmokeTest, width: 1280, height: 820, minWidth: 960, minHeight: 640, icon, autoHideMenuBar: true, backgroundColor: '#0a0d12', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, backgroundThrottling: !smokeTest } }); win.setMenuBarVisibility(false); win.on('close', event => { if (quitGuard.approved) return; event.preventDefault(); let toTray = false; try { toTray = !smokeTest && Boolean(tray) && json('settings.json', {}).minimizeToTray === true; } catch {} if (toTray) { win.hide(); return; } app.quit(); }); if (!smokeTest || devSmokeTest) win.once('ready-to-show', () => { win.show(); }); win.webContents.setWindowOpenHandler(({ url }) => { if (url === 'https://github.com/ggml-org/llama.cpp/releases') { void shell.openExternal(url); } return { action: 'deny' }; }); win.webContents.on('console-message', entry => { console.error(`[renderer ${entry.sourceId || entry.source || ''}:${entry.lineNumber || entry.line || 0}] ${entry.message}`); }); win.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[load failed ${code}] ${description}: ${url}`)); if (smokeTest) require('./services/renderer-smoke.cjs').verifyRenderer(win, app); if ((!smokeTest || devSmokeTest) && process.env.VITE_DEV_SERVER_URL) win.loadURL(process.env.VITE_DEV_SERVER_URL); else win.loadFile(path.join(__dirname, '../dist/index.html')); }
+function loadWindowBounds() {
+  const defaults = { width: 1280, height: 820 };
+  if (smokeTest) return defaults;
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(root(), 'window-state.json'), 'utf8'));
+    const width = Number.isInteger(raw.width) && raw.width >= 960 && raw.width <= 3840 ? raw.width : defaults.width;
+    const height = Number.isInteger(raw.height) && raw.height >= 640 && raw.height <= 2160 ? raw.height : defaults.height;
+    if (Number.isInteger(raw.x) && Number.isInteger(raw.y)) {
+      const display = screen.getDisplayMatching({ x: raw.x, y: raw.y, width, height });
+      const area = display.workArea;
+      const visible = raw.x < area.x + area.width - 80 && raw.x + width > area.x + 80 && raw.y >= area.y - 20 && raw.y < area.y + area.height - 60;
+      if (visible) return { width, height, x: raw.x, y: raw.y };
+    }
+    return { width, height };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveWindowBounds(windowInstance) {
+  if (smokeTest || !windowInstance || windowInstance.isDestroyed() || windowInstance.isMinimized() || windowInstance.isMaximized()) return;
+  try {
+    const bounds = windowInstance.getBounds();
+    fs.writeFileSync(path.join(ensure(), 'window-state.json'), JSON.stringify(bounds));
+  } catch {}
+}
+
+function createWindow() { Menu.setApplicationMenu(null); const icon = app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(app.getAppPath(), 'build', 'icon.png'); setupTray(icon); const bounds = loadWindowBounds(); win = new BrowserWindow({ show: !smokeTest || devSmokeTest, ...bounds, minWidth: 960, minHeight: 640, icon, autoHideMenuBar: true, backgroundColor: '#090c12', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, backgroundThrottling: !smokeTest } }); win.setMenuBarVisibility(false); win.on('close', event => { saveWindowBounds(win); if (quitGuard.approved) return; event.preventDefault(); let toTray = false; try { toTray = !smokeTest && Boolean(tray) && json('settings.json', {}).minimizeToTray === true; } catch {} if (toTray) { win.hide(); return; } app.quit(); }); if (!smokeTest || devSmokeTest) win.once('ready-to-show', () => { win.show(); }); win.webContents.setWindowOpenHandler(({ url }) => { if (url === 'https://github.com/ggml-org/llama.cpp/releases') { void shell.openExternal(url); } return { action: 'deny' }; }); win.webContents.on('console-message', entry => { console.error(`[renderer ${entry.sourceId || entry.source || ''}:${entry.lineNumber || entry.line || 0}] ${entry.message}`); }); win.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[load failed ${code}] ${description}: ${url}`)); if (smokeTest) require('./services/renderer-smoke.cjs').verifyRenderer(win, app); if ((!smokeTest || devSmokeTest) && process.env.VITE_DEV_SERVER_URL) win.loadURL(process.env.VITE_DEV_SERVER_URL); else win.loadFile(path.join(__dirname, '../dist/index.html')); }
 function registerIpc() {
   ipcMain.on('app:dirty-state', (event, dirty) => { if (!smokeTest && event.sender === win?.webContents && typeof dirty === 'boolean') hasUnsavedChanges = dirty; });
   ipcMain.handle('dialog:folder', async () => { const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); return result.canceled ? undefined : result.filePaths[0]; });
@@ -245,6 +292,34 @@ function registerIpc() {
     }
     return workerRequest('model-scan-worker.cjs', { mode: 'check', file });
   });
+  ipcMain.handle('models:reveal', (_event, file) => {
+    const settings = json('settings.json', { modelDirectories: [] });
+    if (typeof file !== 'string' || !registered(file, settings.modelDirectories)) {
+      throw Error('模型文件不属于当前已添加的模型目录。');
+    }
+    shell.showItemInFolder(file);
+    return true;
+  });
+  ipcMain.handle('engine:check-release', () => new Promise((resolve, reject) => {
+    const req = https.get(
+      'https://api.github.com/repos/ggml-org/llama.cpp/releases/latest',
+      { headers: { 'User-Agent': 'LlamaDeck', Accept: 'application/vnd.github+json' }, timeout: 5000 },
+      res => {
+        let raw = '';
+        res.setEncoding('utf8');
+        res.on('data', chunk => { raw += chunk; });
+        res.on('end', () => {
+          if (res.statusCode !== 200) { reject(Error(`GitHub API 返回状态 ${res.statusCode}`)); return; }
+          try {
+            const data = JSON.parse(raw);
+            resolve({ tag: String(data.tag_name || ''), url: String(data.html_url || 'https://github.com/ggml-org/llama.cpp/releases'), publishedAt: String(data.published_at || '') });
+          } catch (error) { reject(error); }
+        });
+      },
+    );
+    req.on('timeout', () => { req.destroy(); reject(Error('连接 GitHub Releases 超时')); });
+    req.on('error', error => reject(error));
+  }));
   ipcMain.handle('server:state', () => server);
   ipcMain.handle('server:open-webui', async () => { if (server.status !== 'ready' || !server.endpoint) throw Error('The llama.cpp service is not ready.'); const endpoint = new URL(server.endpoint); const target = `http://127.0.0.1:${endpoint.port || '80'}/`; await shell.openExternal(target); return target; });
   ipcMain.handle('app:open-release-page', async () => { const target = 'https://github.com/ggml-org/llama.cpp/releases'; await shell.openExternal(target); return target; });
