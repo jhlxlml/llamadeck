@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Asset, Engine, Model, Preset, PreflightCheck, ServerState } from './types';
 import CommandSummary from './CommandSummary';
 import OfficialParameters from './OfficialParameters';
+import ModelPicker from './ModelPicker';
 import UiIcon from './UiIcon';
 
 function NumericInput({
@@ -50,14 +51,23 @@ export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]
   </div>;
 }
 
-export default function LaunchView({ preset, presets, dirty, engines, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDelete, onSave, onClearEngine, onImport, onExport }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void }) {
+export default function LaunchView({ preset, presets, dirty, engines, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onClearEngine, onImport, onExport }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void }) {
   const field = (label: string, child: React.ReactNode) => <label className="s-field"><span>{label}</span>{child}</label>;
+  const selectedModel = primaryModels.find((model) => model.path === preset.modelPath);
+  const kvFactor = (() => {
+    const kType = preset.officialArgs['--cache-type-k']?.enabled ? preset.officialArgs['--cache-type-k'].value : 'f16';
+    return /q4/i.test(kType) ? 0.3 : /q8/i.test(kType) ? 0.55 : 1;
+  })();
+  const parallelSlots = preset.officialArgs['--parallel']?.enabled && preset.parallel > 0 ? preset.parallel : 1;
+  const weightMB = selectedModel ? Math.ceil(selectedModel.size / 1048576) : 0;
+  const kvMB = selectedModel ? Math.ceil((preset.contextSize || 4096) * 0.04 * kvFactor * parallelSlots) : 0;
+  const totalEstMB = weightMB + kvMB;
   return <>
-    <div className="s-preset-bar"><button className="s-new-preset" onClick={onNew}><UiIcon name="plus" size={16} />新建配置</button>{presets.map((item) => <div key={item.id} className={`s-preset ${item.id === preset.id ? 'active' : ''}`}><button onClick={() => onSelectPreset(item)}>{item.name}{item.id === preset.id && dirty && <em title="有未保存修改">●</em>}</button><button className="s-preset-remove" title="删除配置" aria-label={`删除配置 ${item.name}`} onClick={() => onDelete(item)}><UiIcon name="close" size={14} /></button></div>)}{dirty && <span className="s-dirty-label" role="status" aria-live="polite">未保存修改</span>}</div>
+    <div className="s-preset-bar"><button className="s-new-preset" onClick={onNew}><UiIcon name="plus" size={16} />新建配置</button><button type="button" className="s-new-preset" onClick={onDuplicate} title="复制当前配置为新副本"><UiIcon name="copy" size={15} />复制配置</button>{presets.map((item) => <div key={item.id} className={`s-preset ${item.id === preset.id ? 'active' : ''}`}><button onClick={() => onSelectPreset(item)}>{item.name}{item.id === preset.id && dirty && <em title="有未保存修改">●</em>}</button><button className="s-preset-remove" title="删除配置" aria-label={`删除配置 ${item.name}`} onClick={() => onDelete(item)}><UiIcon name="close" size={14} /></button></div>)}{dirty && <span className="s-dirty-label" role="status" aria-live="polite">未保存修改</span>}</div>
     <div className="s-launch">
       <section className="s-card s-core"><h2 className="s-section-title"><UiIcon name="sliders" />运行配置</h2>
         {field('引擎', <div className="s-inline"><select value={preset.engineId} onChange={(event) => onChange({ ...preset, engineId: event.target.value })}><option value="">选择 llama-server</option>{engines.map((engine) => <option key={engine.id} value={engine.id}>{engine.name} · {(engine.kind || 'unknown').toUpperCase()}{!engine.valid ? ' · 无效' : ''}</option>)}</select><button onClick={onClearEngine}>清除</button></div>)}
-        {field('主模型', <select value={preset.modelPath} onChange={(event) => onChange({ ...preset, modelPath: event.target.value })}><option value="">选择主 GGUF 模型</option>{primaryModels.map((model) => <option key={model.path} value={model.path}>{model.name}</option>)}</select>)}
+        <div className="s-field"><span>主模型</span><ModelPicker models={primaryModels} value={preset.modelPath} onChange={(modelPath) => onChange({ ...preset, modelPath })} /></div>
         <div className="s-grid">
           {field(
             '上下文',
@@ -110,6 +120,18 @@ export default function LaunchView({ preset, presets, dirty, engines, primaryMod
             <NumericInput value={preset.port} onCommit={(port) => onChange({ ...preset, port })} />,
           )}
         </div>
+        {selectedModel && (
+          <div className="s-mem-budget" title="启发式粗估，不含框架开销与具体 GPU 架构差异">
+            <div className="s-mem-budget-head">
+              <span>内存/显存粗估：<strong>{(totalEstMB / 1024).toFixed(1)} GB</strong></span>
+              <small>权重 {(weightMB / 1024).toFixed(1)} GB + KV 缓存约 {(kvMB / 1024).toFixed(2)} GB</small>
+            </div>
+            <div className="s-progress-track">
+              <div className="s-progress-fill" style={{ width: `${Math.min(100, Math.round((weightMB / Math.max(1, totalEstMB)) * 100))}%` }} />
+              <div className="s-progress-fill secondary" style={{ width: `${Math.min(100, Math.round((kvMB / Math.max(1, totalEstMB)) * 100))}%` }} />
+            </div>
+          </div>
+        )}
       </section>
       <section className="s-card"><h2 className="s-section-title"><UiIcon name="network" />网络</h2>
         {field('监听地址', <select value={preset.host} onChange={(event) => onChange({ ...preset, host: event.target.value })}><option value="127.0.0.1">仅本机 127.0.0.1</option><option value="0.0.0.0">局域网 0.0.0.0</option></select>)}

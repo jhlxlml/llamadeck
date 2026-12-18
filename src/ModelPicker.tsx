@@ -1,0 +1,145 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Model } from './types';
+import UiIcon from './UiIcon';
+
+const formatSize = (size: number) =>
+  size >= 1073741824 ? `${(size / 1073741824).toFixed(2)} GB` : `${(size / 1048576).toFixed(1)} MB`;
+
+export default function ModelPicker({
+  models,
+  value,
+  onChange,
+}: {
+  models: Model[];
+  value: string;
+  onChange: (path: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const rootRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const selected = useMemo(() => models.find((item) => item.path === value), [models, value]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return [...models]
+      .filter((item) => !q || `${item.name} ${item.architecture || ''} ${item.quantization || ''}`.toLowerCase().includes(q))
+      .sort(
+        (a, b) =>
+          Number(b.favorite) - Number(a.favorite) ||
+          (b.lastUsed || 0) - (a.lastUsed || 0) ||
+          a.name.localeCompare(b.name),
+      );
+  }, [models, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    searchRef.current?.focus();
+    const onPointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div className={`s-picker ${open ? 'open' : ''}`} ref={rootRef}>
+      <button
+        type="button"
+        className="s-picker-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span className="s-picker-value">
+          {selected ? (
+            <>
+              <strong title={selected.name}>
+                {selected.favorite && <span className="s-model-star">★</span>}
+                {selected.name}
+              </strong>
+              <small>
+                {selected.architecture || 'GGUF'} · {selected.quantization || '未知量化'} · {formatSize(selected.size)}
+                {selected.shardCount ? ` · ${selected.shardCount}分片` : ''}
+              </small>
+            </>
+          ) : value ? (
+            <strong title={value}>{value.split(/[\\/]/).pop() || value}</strong>
+          ) : (
+            <span className="s-picker-placeholder">选择主 GGUF 模型（支持搜索）</span>
+          )}
+        </span>
+        <UiIcon name="chevron" size={16} />
+      </button>
+
+      {open && (
+        <div className="s-picker-popover" role="listbox" aria-label="选择主 GGUF 模型">
+          <div className="s-picker-search">
+            <input
+              ref={searchRef}
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索模型名、架构或量化…"
+              aria-label="搜索模型"
+            />
+          </div>
+          <div className="s-picker-list">
+            {value && (
+              <button
+                type="button"
+                className="s-picker-option s-picker-clear"
+                onClick={() => {
+                  onChange('');
+                  setOpen(false);
+                  setQuery('');
+                }}
+              >
+                <span>清除已选模型</span>
+              </button>
+            )}
+            {filtered.map((model) => (
+              <button
+                key={model.path}
+                type="button"
+                role="option"
+                aria-selected={model.path === value}
+                className={`s-picker-option ${model.path === value ? 'selected' : ''}`}
+                onClick={() => {
+                  onChange(model.path);
+                  setOpen(false);
+                  setQuery('');
+                }}
+              >
+                <span className="s-picker-option-name" title={model.path}>
+                  {model.favorite && <span className="s-model-star">★</span>}
+                  {model.name}
+                </span>
+                <small>
+                  {model.architecture || 'GGUF'} · {model.quantization || '未知量化'} · {formatSize(model.size)}
+                  {model.parameterCount ? ` · ${model.parameterCount}B` : ''}
+                  {model.shardCount ? ` · ${model.shardCount}分片` : ''}
+                </small>
+              </button>
+            ))}
+            {!filtered.length && (
+              <div className="s-picker-empty">
+                {models.length ? '没有匹配的模型，请调整关键词。' : '模型库为空，请先在“模型”页添加目录。'}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

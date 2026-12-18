@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Model, Preset, ServerState, SystemStats } from './types';
 import UiIcon from './UiIcon';
 import RuntimeLogs, { type LogLevelFilter } from './RuntimeLogs';
 import { serviceStatus } from './runtime-status';
+import { runtimeSpeed } from './runtime-log-store';
 
 const formatMB = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
 
@@ -44,6 +45,7 @@ export default function ServerView({
   const [stats, setStats] = useState<SystemStats | null>(null);
   const [logFilter, setLogFilter] = useState<LogLevelFilter>('all');
   const [logKeyword, setLogKeyword] = useState('');
+  const liveSpeed = useSyncExternalStore(runtimeSpeed.subscribe, runtimeSpeed.getSnapshot);
 
   useEffect(() => {
     if (state.status !== 'ready' && state.status !== 'starting') return;
@@ -107,19 +109,6 @@ export default function ServerView({
                 ` · 已运行 ${Math.floor(uptime / 60)}分${uptime % 60}秒`}
             </small>
             <code>{state.endpoint || `http://${preset.host}:${preset.port}`}</code>
-            {stats && (
-              <div className="s-server-metrics">
-                {Boolean(stats.memoryMB) && <span>服务进程 RAM：{formatMB(stats.memoryMB || 0)}</span>}
-                <span>
-                  系统内存：{formatMB(stats.memoryUsedMB)} / {formatMB(stats.memoryTotalMB)}
-                </span>
-                {Boolean(stats.gpuTotalMB) && (
-                  <span>
-                    {stats.gpuName || 'GPU'} 显存：{formatMB(stats.gpuUsedMB || 0)} / {formatMB(stats.gpuTotalMB || 0)}
-                  </span>
-                )}
-              </div>
-            )}
           </div>
         </div>
         <div className="s-server-actions">
@@ -145,6 +134,56 @@ export default function ServerView({
           )}
         </div>
       </section>
+
+      {(stats || liveSpeed.evalTps || liveSpeed.promptTps) && (
+        <section className="s-telemetry-grid" aria-label="实时资源与速度监控">
+          {stats && (
+            <div className="s-card s-metric-card">
+              <div className="s-metric-head">
+                <span>系统内存</span>
+                <strong>
+                  {formatMB(stats.memoryUsedMB)} / {formatMB(stats.memoryTotalMB)}
+                </strong>
+              </div>
+              <div className="s-progress-track">
+                <div
+                  className="s-progress-fill"
+                  style={{ width: `${Math.min(100, Math.round((stats.memoryUsedMB / Math.max(1, stats.memoryTotalMB)) * 100))}%` }}
+                />
+              </div>
+              {Boolean(stats.memoryMB) && <small>llama-server 进程占用 {formatMB(stats.memoryMB || 0)}</small>}
+            </div>
+          )}
+          {stats && Boolean(stats.gpuTotalMB) && (
+            <div className="s-card s-metric-card">
+              <div className="s-metric-head">
+                <span title={stats.gpuName}>{stats.gpuName || 'GPU 显存'}</span>
+                <strong>
+                  {formatMB(stats.gpuUsedMB || 0)} / {formatMB(stats.gpuTotalMB || 0)}
+                </strong>
+              </div>
+              <div className="s-progress-track">
+                <div
+                  className="s-progress-fill secondary"
+                  style={{ width: `${Math.min(100, Math.round(((stats.gpuUsedMB || 0) / Math.max(1, stats.gpuTotalMB || 1)) * 100))}%` }}
+                />
+              </div>
+              <small>显存占用 {Math.round(((stats.gpuUsedMB || 0) / Math.max(1, stats.gpuTotalMB || 1)) * 100)}%</small>
+            </div>
+          )}
+          {(liveSpeed.evalTps || liveSpeed.promptTps) && (
+            <div className="s-card s-metric-card">
+              <div className="s-metric-head">
+                <span>最近推理速度</span>
+                <strong>{liveSpeed.evalTps ? `${liveSpeed.evalTps.toFixed(1)} tok/s` : '—'}</strong>
+              </div>
+              <small>
+                {liveSpeed.promptTps ? `Prompt 处理 ${liveSpeed.promptTps.toFixed(1)} tok/s` : '等待 Prompt 计时'}
+              </small>
+            </div>
+          )}
+        </section>
+      )}
 
       {state.status === 'failed' && diagnostic && (
         <section className={`s-startup-diagnostic ${diagnostic.code}`}>

@@ -433,6 +433,64 @@
 .s-log-filters { display: flex; align-items: center; gap: 8px; margin-left: auto; margin-right: 12px; }
 .s-log-filters input { width: 170px; height: 32px; font-size: 12px; }
 .s-log-filters select { width: auto; height: 32px; font-size: 12px; }
+
+/* v0.2: Toast stack, searchable ModelPicker, grouped params, telemetry bars, tray toggle */
+.s-toast-stack { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 32px)); pointer-events: none; }
+.s-toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); box-shadow: 0 8px 24px rgba(15, 23, 42, .14); font-size: 13px; line-height: 1.5; }
+.s-toast.success { border-color: color-mix(in srgb, var(--success) 38%, var(--line)); background: var(--success-soft); }
+.s-toast.warning { border-color: color-mix(in srgb, var(--warning) 40%, var(--line)); background: var(--warning-soft); }
+.s-toast.error { border-color: color-mix(in srgb, var(--error) 42%, var(--line)); background: var(--error-soft); }
+.s-toast-message { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.s-toast .s-close { flex: 0 0 auto; width: 26px; min-height: 26px; height: 26px; padding: 0; border: 0; background: transparent; color: var(--muted); }
+
+.s-picker { position: relative; }
+.simple-app .s-picker-trigger { width: 100%; min-height: 44px; padding: 8px 12px; justify-content: space-between; text-align: left; font-weight: 500; }
+.s-picker-value { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.s-picker-value strong { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-picker-value small { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-picker-placeholder { color: var(--muted); }
+.s-picker.open .s-picker-trigger svg { transform: rotate(180deg); }
+.s-picker-popover { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 40; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 12px 30px rgba(15, 23, 42, .16); overflow: hidden; }
+.s-picker-search { padding: 8px; border-bottom: 1px solid var(--line); }
+.s-picker-search input { min-height: 34px; padding: 6px 10px; font-size: 13px; }
+.s-picker-list { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; padding: 4px; gap: 2px; }
+.simple-app .s-picker-option { width: 100%; min-height: 0; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; font-weight: 500; }
+.simple-app .s-picker-option:hover { background: var(--panel-muted); }
+.simple-app .s-picker-option.selected { background: var(--accent-soft); color: var(--accent-ink); }
+.s-picker-option-name { width: 100%; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-picker-option small { font-size: 11px; color: var(--muted); }
+.s-picker-clear { color: var(--muted); }
+.s-picker-empty { padding: 18px 12px; text-align: center; font-size: 12px; color: var(--muted); }
+
+.s-mem-budget { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--panel-muted); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.s-mem-budget-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 12px; }
+.s-mem-budget-head small { color: var(--muted); }
+.s-progress-track { display: flex; width: 100%; height: 7px; border-radius: 999px; background: color-mix(in srgb, var(--line) 80%, transparent); overflow: hidden; gap: 1px; }
+.s-progress-fill { height: 100%; background: var(--accent); transition: width .25s ease; }
+.s-progress-fill.secondary { background: var(--success); }
+
+.s-template-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.s-template-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+.simple-app .s-template-chip { min-height: 30px; padding: 4px 10px; font-size: 12px; border-radius: 999px; background: var(--panel-muted); }
+.simple-app .s-template-chip:hover { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); color: var(--accent-ink); }
+.s-group-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.simple-app .s-group-tabs button { min-height: 32px; padding: 4px 12px; font-size: 12px; border-radius: 8px; background: transparent; }
+.simple-app .s-group-tabs button.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 28%, var(--line)); color: var(--accent-ink); }
+
+.s-telemetry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 14px; }
+.s-metric-card { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.s-metric-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+.s-metric-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-metric-head strong { font-size: 14px; color: var(--text); white-space: nowrap; }
+.s-metric-card small { font-size: 11px; color: var(--muted); }
+
+.s-sidebar-footer { margin-top: auto; display: flex; align-items: center; gap: 6px; }
+.s-sidebar-footer .s-state { flex: 1; margin-top: 0; }
+.s-state-port { margin-left: auto; font-size: 11px; opacity: .8; font-family: "Cascadia Mono", Consolas, monospace; }
+.simple-app .s-sidebar-stop { min-height: 38px; padding: 0 10px; font-size: 12px; }
+.s-tray-toggle { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.s-tray-toggle input { width: 16px; min-height: 16px; height: 16px; margin: 0; }
+
 @media (prefers-reduced-motion: reduce) {
   .simple-app *, .simple-app *::after { animation: none; transition: none; }
 }

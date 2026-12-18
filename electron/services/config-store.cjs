@@ -8,6 +8,7 @@ function normalizeSettings(value) {
   const source = object(value, '设置');
   return {
     schemaVersion: 1, language: source.language === 'en' ? 'en' : 'zh-CN', themeColor: ['violet', 'blue', 'teal', 'rose', 'amber'].includes(source.themeColor) ? source.themeColor : 'violet',
+    minimizeToTray: source.minimizeToTray === true,
     modelDirectories: strings(source.modelDirectories), favorites: strings(source.favorites), recentModels: strings(source.recentModels).slice(0, 12),
     engines: (Array.isArray(source.engines) ? source.engines : []).filter(item => item && typeof item.path === 'string' && typeof item.id === 'string').map(item => ({ id: item.id, path: item.path, name: text(item.name, path.basename(item.path)), executablePath: text(item.executablePath), version: text(item.version), kind: ['cpu', 'cuda', 'vulkan', 'rocm', 'sycl', 'opencl', 'unknown'].includes(item.kind) ? item.kind : 'unknown', valid: item.valid === true, message: text(item.message) })),
   };

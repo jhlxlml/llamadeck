@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { canonicalFlag, normalizeOfficialArgs } from './command-model';
 import type { Engine, ParameterDefinition, Preset } from './types';
 import UiIcon from './UiIcon';
-import { commonOfficialOptions } from './official-options';
+import { commonOfficialOptions, parameterGroups, parameterTemplates, type OptionGroupId } from './official-options';
 import { officialViews } from './official-view-state';
 
 const structuredFlags = new Set([
@@ -41,6 +41,7 @@ export default function OfficialParameters({
   const [loading, setLoading] = useState(false);
   const [loadedEngineId, setLoadedEngineId] = useState('');
   const { query, showAll, open } = useSyncExternalStore(officialViews.subscribe, () => officialViews.get(preset.id));
+  const [groupFilter, setGroupFilter] = useState<'all' | OptionGroupId>('all');
   const setQuery = (query: string) => officialViews.update(preset.id, { query });
   const setShowAll = (showAll: boolean) => officialViews.update(preset.id, { showAll });
   const [error, setError] = useState('');
@@ -108,14 +109,16 @@ export default function OfficialParameters({
         defaultValue: definition.takesValue ? definition.defaultValue || '' : '',
         range: definition.range || definition.valueHint || (definition.takesValue ? '按当前版本 --help' : '开关参数'),
         choices: choicesFrom(definition),
+        group: undefined as OptionGroupId | undefined,
         step: undefined,
         definition,
         common: false,
       }));
-    const list = showAll ? [...common, ...remaining] : common;
+    const baseList = showAll ? [...common, ...remaining] : common;
+    const grouped = groupFilter === 'all' ? baseList : baseList.filter((item) => item.group === groupFilter);
     const keyword = query.trim().toLowerCase();
-    return keyword ? list.filter((item) => `${item.flag} ${item.label}`.toLowerCase().includes(keyword)) : list;
-  }, [query, showAll, supported]);
+    return keyword ? grouped.filter((item) => `${item.flag} ${item.label}`.toLowerCase().includes(keyword)) : grouped;
+  }, [query, showAll, supported, groupFilter]);
 
   const setOption = (flag: string, enabled: boolean, value: string) => {
     const item = definitions.find((entry) => entry.flag === flag);
@@ -134,7 +137,30 @@ export default function OfficialParameters({
 
   return <section className={`s-card s-official ${open ? 'open' : ''}`}>
     <button type="button" className="s-official-summary" aria-expanded={open} onClick={() => officialViews.update(preset.id, { open: !open })}><span><b className="s-section-title"><UiIcon name="tune" />官方参数</b><small>默认关闭，常用参数优先排列</small></span><span>{enabledCount} 项已启用</span><UiIcon name="chevron" size={18} /></button>
-    {open && <div className="s-official-body"><div className="s-official-toolbar">
+    {open && <div className="s-official-body">
+      <div className="s-template-bar" role="group" aria-label="场景参数模板">
+        <span className="s-template-label">快捷模板：</span>
+        {parameterTemplates.map((tpl) => (
+          <button
+            key={tpl.id}
+            type="button"
+            className="s-template-chip"
+            title={tpl.description}
+            onClick={() => onChange(tpl.apply(preset))}
+          >
+            {tpl.label}
+          </button>
+        ))}
+      </div>
+      <div className="s-group-tabs" role="tablist" aria-label="参数分类">
+        <button type="button" role="tab" aria-selected={groupFilter === 'all'} className={groupFilter === 'all' ? 'active' : ''} onClick={() => setGroupFilter('all')}>全部</button>
+        {parameterGroups.map((group) => (
+          <button key={group.id} type="button" role="tab" aria-selected={groupFilter === group.id} className={groupFilter === group.id ? 'active' : ''} onClick={() => setGroupFilter(group.id)}>
+            {group.label}
+          </button>
+        ))}
+      </div>
+      <div className="s-official-toolbar">
       <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索参数名称或旗标" />
       <label><input type="checkbox" checked={showAll} onChange={(event) => setShowAll(event.target.checked)} /> 显示全部支持参数</label>
       <button disabled={!engine || loading} onClick={() => void load(true)}>{loading ? '读取中…' : '重新读取 --help'}</button>

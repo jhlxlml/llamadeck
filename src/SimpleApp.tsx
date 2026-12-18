@@ -13,6 +13,8 @@ import { serviceStatus } from './runtime-status';
 import { officialViews } from './official-view-state';
 import ConfirmDialog from './ConfirmDialog';
 import { confirmDialog } from './confirm-dialog';
+import ToastContainer from './ToastContainer';
+import { toastStore } from './toast-store';
 
 const emptyPreset: Preset = { id: 'default', name: '默认配置', engineId: '', modelPath: '', loraPaths: [], host: '127.0.0.1', port: 8080, apiKey: '', contextSize: 4096, gpuLayers: -1, parallel: 1, temperature: .8, extraArgs: '', officialArgs: { '--parallel': { enabled: false, value: '1' }, '--temp': { enabled: false, value: '0.8' } } };
 type Page = 'launch' | 'models' | 'server' | 'settings';
@@ -44,7 +46,10 @@ export default function SimpleApp() {
   const [presets, setPresets] = useState<Preset[]>([]);
   const [state, setState] = useState<ServerState>({ status: 'stopped' });
 
-  const [notice, setNotice] = useState('');
+  const setNotice = (message: string) => {
+    if (message) toastStore.push(message);
+    else toastStore.clear();
+  };
   const [query, setQuery] = useState('');
   const [preflight, setPreflight] = useState<PreflightCheck[]>([]);
   const [preflightLoading, setPreflightLoading] = useState(false);
@@ -196,6 +201,21 @@ export default function SimpleApp() {
     return () => window.removeEventListener('keydown', onShortcut);
   }, []);
   const createPreset = () => setPreset({ ...emptyPreset, id: crypto.randomUUID(), name: '新配置', engineId: preset.engineId });
+  const duplicatePreset = async () => {
+    if (commandDrafts.pending(preset.id)) {
+      setNotice('参数汇总有未应用修改，请先点击“识别并应用”后再复制。');
+      return;
+    }
+    const copy = normalizePreset({
+      ...preset,
+      id: crypto.randomUUID(),
+      name: `${preset.name || '未命名配置'} (副本)`,
+    });
+    await window.llama.savePreset(copy);
+    setPresets((items) => [...items, copy]);
+    setPreset(copy);
+    setNotice(`已复制配置：${copy.name}`);
+  };
   const deletePreset = async (item: Preset) => {
     if (!(await confirmDialog({ title: '删除配置', message: `确定删除配置“${item.name}”吗？此操作无法撤销。`, confirmLabel: '删除', danger: true }))) return;
     const remaining = (await window.llama.deletePreset(item.id)).map(normalizePreset);
@@ -214,6 +234,7 @@ export default function SimpleApp() {
   const checkModel = async (model: Model) => window.llama.checkModel(model.path);
 
   const changeThemeColor = async (color: ThemeColor) => { setThemeColor(color); localStorage.setItem('llamadesk-theme-color', color); await saveSettings({ ...settings, themeColor: color }); };
+  const toggleMinimizeToTray = async (minimizeToTray: boolean) => { await saveSettings({ ...settings, minimizeToTray }); setNotice(minimizeToTray ? '已开启关闭窗口时最小化到托盘。' : '已关闭最小化到托盘，关闭窗口将直接退出。'); };
   const toggleTheme = () => { const next = theme === 'light' ? 'dark' : 'light'; setTheme(next); localStorage.setItem('llamadesk-theme', next); };
   const exportSettings = async () => { const ok = await window.llama.exportSettings(); if (ok) setNotice('设置已导出。'); };
   const importSettings = async () => { const imported = await window.llama.importSettings(); if (!imported) return; setSettings(imported); setThemeColor(imported.themeColor || 'violet'); if (imported.modelDirectories.length) await scan(imported.modelDirectories, imported.favorites, imported.recentModels || []); else clearModelScan(); setNotice('设置已导入，模型和引擎路径将按当前电脑实际情况重新验证。'); };
@@ -246,14 +267,14 @@ export default function SimpleApp() {
     } catch (error) { setNotice(`导入失败：${String(error)}`); }
   };
   return <main className={`simple-app ${theme} theme-${themeColor}`}>
-    <aside className="s-sidebar"><div className="s-logo"><div className="s-brand">LLAMA<span>DECK</span></div><button className="s-theme-toggle" title={theme === 'light' ? '切换深色模式' : '切换浅色模式'} aria-label={theme === 'light' ? '切换深色模式' : '切换浅色模式'} onClick={toggleTheme}><UiIcon name={theme === 'light' ? 'moon' : 'sun'} size={17} /></button></div><nav>{navItems.map(([id, label]) => <button key={id} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined} aria-label={label} title={label} onClick={() => setPage(id)}><NavIcon page={id} /><span>{label}</span></button>)}</nav><button className={`s-state ${statusClass}`} aria-label={`服务状态：${statusLabel}`} title={statusLabel} onClick={() => setPage('server')}><i />{statusLabel}</button></aside>
+    <aside className="s-sidebar"><div className="s-logo"><div className="s-brand">LLAMA<span>DECK</span></div><button className="s-theme-toggle" title={theme === 'light' ? '切换深色模式' : '切换浅色模式'} aria-label={theme === 'light' ? '切换深色模式' : '切换浅色模式'} onClick={toggleTheme}><UiIcon name={theme === 'light' ? 'moon' : 'sun'} size={17} /></button></div><nav>{navItems.map(([id, label]) => <button key={id} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined} aria-label={label} title={label} onClick={() => setPage(id)}><NavIcon page={id} /><span>{label}</span></button>)}</nav><div className="s-sidebar-footer"><button className={`s-state ${statusClass}`} aria-label={`服务状态：${statusLabel}`} title={statusLabel} onClick={() => setPage('server')}><i /><span>{statusLabel}</span>{running && <small className="s-state-port">:{state.preset?.port || preset.port}</small>}</button>{running && <button type="button" className="s-sidebar-stop danger" disabled={state.phase === 'stopping'} title="停止服务" aria-label="停止服务" onClick={() => void stop()}>停止</button>}</div></aside>
     <section className="s-main" ref={contentRef}><header className="s-header"><div><h1>{page === 'launch' ? '启动服务' : page === 'models' ? '模型库' : page === 'server' ? '服务控制台' : '设置'}</h1><p>{page === 'launch' ? '选择模型并启动本地 API' : page === 'models' ? '管理本地 GGUF 模型' : page === 'server' ? '查看状态和运行日志' : '管理目录与外观'}</p></div><div className="s-header-actions"><button className={`s-status-pill ${statusClass}`} onClick={() => setPage('server')} title="查看服务控制台"><i /><span>{statusLabel}</span></button>{state.status === 'ready' && <button className="s-webui" onClick={openWebUI}>打开 WebUI ↗</button>}{page === 'launch' && <><PreflightSummary checks={preflight} loading={preflightLoading} /><button className={running ? 'danger' : 'primary'} disabled={state.phase === 'stopping'} onClick={running ? stop : start}>{state.phase === 'stopping' ? '停止中…' : state.status === 'starting' ? '取消启动' : running ? '停止服务' : '启动服务'}</button></>}</div></header>
-      {notice && <div className="s-notice" role="status"><UiIcon name="info" size={18} /><span className="s-notice-message">{notice}</span><button className="s-close" aria-label="关闭提示" title="关闭提示" onClick={() => setNotice('')}><UiIcon name="close" size={16} /></button></div>}
-      {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDelete={deletePreset} onSave={savePreset} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} />}
+      {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDuplicate={duplicatePreset} onDelete={deletePreset} onSave={savePreset} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} />}
       {page === 'models' && <ModelsView models={models} loading={modelsLoading} query={query} directories={settings.modelDirectories} onQuery={setQuery} onAddDirectory={addModels} onScan={() => scan()} onRemoveDirectory={removeModels} onUse={useModelAsset} onToggleFavorite={toggleFavorite} onCheck={checkModel} />}
       {page === 'server' && <ServerView state={state} preset={state.preset || preset} models={models} apiEndpoint={apiEndpoint} onStart={start} onStop={stop} onRestart={restart} onOpenWebUI={openWebUI} onCopy={copyText} onClearLogs={runtimeLogs.clear} onOpenLogs={openLogs} onClearDiskLogs={clearDiskLogs} />}
-      {page === 'settings' && <div className="s-settings-page"><SettingsView settings={settings} engines={engines} theme={theme} themeColor={themeColor} onThemeToggle={toggleTheme} onThemeColor={changeThemeColor} onAddEngine={addEngine} onRemoveEngine={removeEngine} onAddModels={addModels} onRemoveModels={removeModels} onExportSettings={exportSettings} onImportSettings={importSettings} onExportWorkspace={exportWorkspace} onImportWorkspace={importWorkspace} onOpenReleasePage={openReleasePage} /><section className="s-card s-settings-actions"><h2 className="s-section-title"><UiIcon name="wrench" />配置维护</h2><p>保存配置会自动生成 settings.json.backup。</p><div className="s-settings-buttons"><button onClick={async () => { try { const restored = await window.llama.restoreSettings(); clearModelScan(); setSettings(restored); setThemeColor(restored.themeColor || 'violet'); if (restored.modelDirectories.length) await scan(restored.modelDirectories, restored.favorites, restored.recentModels || []); setNotice('已恢复最近一次配置备份。'); } catch (error) { setNotice(String(error)); } }}>恢复最近备份</button><button className="danger" onClick={async () => { if (!(await confirmDialog({ title: '恢复默认设置', message: '恢复默认设置会清空引擎和模型目录列表（不删除本地文件）。确定继续吗？', confirmLabel: '恢复默认', danger: true }))) return; const reset = await window.llama.resetSettings(); setSettings(reset); setThemeColor('violet'); setPreset(emptyPreset); clearModelScan(); setNotice('已恢复默认设置。'); }}>恢复默认设置</button></div></section></div>}
+      {page === 'settings' && <div className="s-settings-page"><SettingsView settings={settings} engines={engines} theme={theme} themeColor={themeColor} onThemeToggle={toggleTheme} onThemeColor={changeThemeColor} onToggleMinimizeToTray={toggleMinimizeToTray} onAddEngine={addEngine} onRemoveEngine={removeEngine} onAddModels={addModels} onRemoveModels={removeModels} onExportSettings={exportSettings} onImportSettings={importSettings} onExportWorkspace={exportWorkspace} onImportWorkspace={importWorkspace} onOpenReleasePage={openReleasePage} /><section className="s-card s-settings-actions"><h2 className="s-section-title"><UiIcon name="wrench" />配置维护</h2><p>保存配置会自动生成 settings.json.backup。</p><div className="s-settings-buttons"><button onClick={async () => { try { const restored = await window.llama.restoreSettings(); clearModelScan(); setSettings(restored); setThemeColor(restored.themeColor || 'violet'); if (restored.modelDirectories.length) await scan(restored.modelDirectories, restored.favorites, restored.recentModels || []); setNotice('已恢复最近一次配置备份。'); } catch (error) { setNotice(String(error)); } }}>恢复最近备份</button><button className="danger" onClick={async () => { if (!(await confirmDialog({ title: '恢复默认设置', message: '恢复默认设置会清空引擎和模型目录列表（不删除本地文件）。确定继续吗？', confirmLabel: '恢复默认', danger: true }))) return; const reset = await window.llama.resetSettings(); setSettings(reset); setThemeColor('violet'); setPreset(emptyPreset); clearModelScan(); setNotice('已恢复默认设置。'); }}>恢复默认设置</button></div></section></div>}
     </section>
     <ConfirmDialog />
+    <ToastContainer />
   </main>;
 }

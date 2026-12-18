@@ -9,9 +9,9 @@ const colors: { id: ThemeColor; label: string; color: string; soft: string }[] =
   { id: 'amber', label: '琥珀金', color: '#b97817', soft: '#fff5df' },
 ];
 
-type SettingsViewProps = { settings: Settings; engines: Engine[]; theme: 'light' | 'dark'; themeColor: ThemeColor; onThemeToggle: () => void; onThemeColor: (color: ThemeColor) => void; onAddEngine: () => void; onRemoveEngine: (engine: Engine) => void; onAddModels: () => void; onRemoveModels: (directory: string) => void; onExportSettings: () => void; onImportSettings: () => void; onExportWorkspace: () => void; onImportWorkspace: () => void; onOpenReleasePage: () => void };
+type SettingsViewProps = { settings: Settings; engines: Engine[]; theme: 'light' | 'dark'; themeColor: ThemeColor; onThemeToggle: () => void; onThemeColor: (color: ThemeColor) => void; onToggleMinimizeToTray: (enabled: boolean) => void; onAddEngine: () => void; onRemoveEngine: (engine: Engine) => void; onAddModels: () => void; onRemoveModels: (directory: string) => void; onExportSettings: () => void; onImportSettings: () => void; onExportWorkspace: () => void; onImportWorkspace: () => void; onOpenReleasePage: () => void };
 
-export default function SettingsView({ settings, engines, theme, themeColor, onThemeToggle, onThemeColor, onAddEngine, onRemoveEngine, onAddModels, onRemoveModels, onExportSettings, onImportSettings, onExportWorkspace, onImportWorkspace, onOpenReleasePage }: SettingsViewProps) {
+export default function SettingsView({ settings, engines, theme, themeColor, onThemeToggle, onThemeColor, onToggleMinimizeToTray, onAddEngine, onRemoveEngine, onAddModels, onRemoveModels, onExportSettings, onImportSettings, onExportWorkspace, onImportWorkspace, onOpenReleasePage }: SettingsViewProps) {
   return <div className="s-settings">
     <section className="s-card s-theme-card">
       <div className="s-theme-heading"><div><h2 className="s-section-title"><UiIcon name="palette" />主题颜色</h2><p>选择界面强调色，浅色和深色模式都会同步适配。</p></div></div>
@@ -19,6 +19,14 @@ export default function SettingsView({ settings, engines, theme, themeColor, onT
         <button className={`s-theme-option s-theme-mode-option ${theme === 'dark' ? 'active' : ''}`} style={{ '--theme-accent': 'var(--accent)', '--theme-soft': 'var(--accent-soft)' } as React.CSSProperties} onClick={onThemeToggle} aria-pressed={theme === 'dark'} title="切换浅色/深色模式"><span className="s-theme-mode-icon"><UiIcon name={theme === 'light' ? 'moon' : 'sun'} size={17} /></span><b>{theme === 'light' ? '浅色模式' : '深色模式'}</b>{theme === 'dark' && <i>✓</i>}</button>
         {colors.map((item) => <button key={item.id} className={`s-theme-option ${themeColor === item.id ? 'active' : ''}`} style={{ '--theme-accent': item.color, '--theme-soft': item.soft } as React.CSSProperties} onClick={() => onThemeColor(item.id)} aria-pressed={themeColor === item.id}><span className="s-theme-swatch" /><b>{item.label}</b>{themeColor === item.id && <i>✓</i>}</button>)}
       </div>
+      <label className="s-tray-toggle">
+        <input
+          type="checkbox"
+          checked={Boolean(settings.minimizeToTray)}
+          onChange={(event) => onToggleMinimizeToTray(event.target.checked)}
+        />
+        <span>关闭主窗口时最小化到系统托盘（保持本地 API 服务在后台运行，从托盘右键菜单彻底退出）</span>
+      </label>
     </section>
     <section className="s-card s-directory-card">
       <div className="s-section-heading"><h2 className="s-section-title"><UiIcon name="engine" />引擎目录</h2><button className="s-inline-link" onClick={onOpenReleasePage} title="打开 llama.cpp GitHub Releases">官方发布页<UiIcon name="external" size={13} /></button></div>
