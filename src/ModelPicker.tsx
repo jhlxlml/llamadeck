@@ -5,6 +5,21 @@ import UiIcon from './UiIcon';
 const formatSize = (size: number) =>
   size >= 1073741824 ? `${(size / 1073741824).toFixed(2)} GB` : `${(size / 1048576).toFixed(1)} MB`;
 
+const normalizePath = (p: string) => p.replace(/[\\/]+/g, '/').toLowerCase();
+
+function displayModelName(model: Model) {
+  let name = model.name;
+  if (model.shardCount) {
+    name = name.replace(/-\d{5}-of-\d{5}(?=\.gguf$)/i, '');
+  }
+  return name;
+}
+
+function parentFolder(filePath: string) {
+  const parts = filePath.split(/[\\/]/).filter(Boolean);
+  return parts.length >= 2 ? parts[parts.length - 2] : '';
+}
+
 export default function ModelPicker({
   models,
   value,
@@ -19,12 +34,22 @@ export default function ModelPicker({
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const selected = useMemo(() => models.find((item) => item.path === value), [models, value]);
+  const normalizedValue = value ? normalizePath(value) : '';
+  const selected = useMemo(
+    () => (normalizedValue ? models.find((item) => normalizePath(item.path) === normalizedValue) : undefined),
+    [models, normalizedValue],
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return [...models]
-      .filter((item) => !q || `${item.name} ${item.architecture || ''} ${item.quantization || ''}`.toLowerCase().includes(q))
+      .filter(
+        (item) =>
+          !q ||
+          `${item.name} ${parentFolder(item.path)} ${item.architecture || ''} ${item.quantization || ''}`
+            .toLowerCase()
+            .includes(q),
+      )
       .sort(
         (a, b) =>
           Number(b.favorite) - Number(a.favorite) ||
@@ -64,17 +89,24 @@ export default function ModelPicker({
         <span className="s-picker-value">
           {selected ? (
             <>
-              <strong title={selected.name}>
-                {selected.favorite && <span className="s-model-star"><UiIcon name="star-filled" size={13} /></span>}
-                {selected.name}
-              </strong>
-              <small>
+              <span className="s-picker-option-name" title={selected.path}>
+                {selected.favorite && (
+                  <span className="s-model-star">
+                    <UiIcon name="star-filled" size={13} />
+                  </span>
+                )}
+                <span className="s-picker-name-text">{displayModelName(selected)}</span>
+              </span>
+              <small className="s-picker-sub">
+                {parentFolder(selected.path) ? `${parentFolder(selected.path)} · ` : ''}
                 {selected.architecture || 'GGUF'} · {selected.quantization || '未知量化'} · {formatSize(selected.size)}
                 {selected.shardCount ? ` · ${selected.shardCount}分片` : ''}
               </small>
             </>
           ) : value ? (
-            <strong title={value}>{value.split(/[\\/]/).pop() || value}</strong>
+            <span className="s-picker-option-name" title={value}>
+              <span className="s-picker-name-text">{value.split(/[\\/]/).pop() || value}</span>
+            </span>
           ) : (
             <span className="s-picker-placeholder">选择主 GGUF 模型（支持搜索）</span>
           )}
@@ -90,7 +122,7 @@ export default function ModelPicker({
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索模型名、架构或量化…"
+              placeholder="搜索模型名、目录、架构或量化…"
               aria-label="搜索模型"
             />
           </div>
@@ -108,30 +140,39 @@ export default function ModelPicker({
                 <span>清除已选模型</span>
               </button>
             )}
-            {filtered.map((model) => (
-              <button
-                key={model.path}
-                type="button"
-                role="option"
-                aria-selected={model.path === value}
-                className={`s-picker-option ${model.path === value ? 'selected' : ''}`}
-                onClick={() => {
-                  onChange(model.path);
-                  setOpen(false);
-                  setQuery('');
-                }}
-              >
-                <span className="s-picker-option-name" title={model.path}>
-                  {model.favorite && <span className="s-model-star"><UiIcon name="star-filled" size={13} /></span>}
-                  {model.name}
-                </span>
-                <small>
-                  {model.architecture || 'GGUF'} · {model.quantization || '未知量化'} · {formatSize(model.size)}
-                  {model.parameterCount ? ` · ${model.parameterCount}B` : ''}
-                  {model.shardCount ? ` · ${model.shardCount}分片` : ''}
-                </small>
-              </button>
-            ))}
+            {filtered.map((model) => {
+              const isSelected = Boolean(normalizedValue && normalizePath(model.path) === normalizedValue);
+              const folder = parentFolder(model.path);
+              return (
+                <button
+                  key={model.path}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className={`s-picker-option ${isSelected ? 'selected' : ''}`}
+                  onClick={() => {
+                    onChange(model.path);
+                    setOpen(false);
+                    setQuery('');
+                  }}
+                >
+                  <span className="s-picker-option-name" title={model.path}>
+                    {model.favorite && (
+                      <span className="s-model-star">
+                        <UiIcon name="star-filled" size={13} />
+                      </span>
+                    )}
+                    <span className="s-picker-name-text">{displayModelName(model)}</span>
+                  </span>
+                  <small className="s-picker-sub">
+                    {folder ? `${folder} · ` : ''}
+                    {model.architecture || 'GGUF'} · {model.quantization || '未知量化'} · {formatSize(model.size)}
+                    {model.parameterCount ? ` · ${model.parameterCount}B` : ''}
+                    {model.shardCount ? ` · ${model.shardCount}分片` : ''}
+                  </small>
+                </button>
+              );
+            })}
             {!filtered.length && (
               <div className="s-picker-empty">
                 {models.length ? '没有匹配的模型，请调整关键词。' : '模型库为空，请先在“模型”页添加目录。'}

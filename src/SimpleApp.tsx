@@ -202,7 +202,25 @@ export default function SimpleApp() {
   };
   const copyText = async (text: string, label: string) => { try { await navigator.clipboard.writeText(text); setNotice(`${label}已复制。`); } catch { setNotice('复制失败，请检查系统剪贴板权限。'); } };
 
-  const savePreset = async () => { if (commandDrafts.pending(preset.id)) { setNotice('参数汇总有未应用修改，请先点击“识别并应用”后再保存。'); return; } const modelName = models.find((item) => item.path === preset.modelPath)?.name.replace(/\.gguf$/i, ''); const automatic = ['默认配置', '新配置', 'Default server'].includes(preset.name); const next = { ...preset, officialArgs: normalizeOfficialArgs(preset.officialArgs), name: automatic && modelName ? modelName : preset.name || modelName || '未命名配置' }; await window.llama.savePreset(next); setPreset(next); setPresets((items) => [...items.filter((item) => item.id !== next.id), next]); setNotice(`已保存配置：${next.name}`); };
+  const savePreset = async () => {
+    if (commandDrafts.pending(preset.id)) {
+      setNotice('参数汇总有未应用修改，请先点击“识别并应用”后再保存。');
+      return;
+    }
+    const modelName = models.find((item) => item.path === preset.modelPath)?.name.replace(/\.gguf$/i, '');
+    const trimmedName = preset.name.trim();
+    const isExisting = presets.some((item) => item.id === preset.id);
+    const automatic = !isExisting && ['默认配置', '新配置', 'Default server'].includes(trimmedName);
+    const next = {
+      ...preset,
+      officialArgs: normalizeOfficialArgs(preset.officialArgs),
+      name: automatic && modelName ? modelName : trimmedName || modelName || '未命名配置',
+    };
+    await window.llama.savePreset(next);
+    setPreset(next);
+    setPresets((items) => (items.some((item) => item.id === next.id) ? items.map((item) => (item.id === next.id ? next : item)) : [...items, next]));
+    setNotice(`已保存配置：${next.name}`);
+  };
   const shortcutRef = useRef({ page, running, start, savePreset });
   shortcutRef.current = { page, running, start, savePreset };
   useEffect(() => {

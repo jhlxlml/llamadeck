@@ -133,7 +133,41 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
     : 0;
   const totalEstMB = weightMB + kvMB;
   return <>
-    <div className="s-preset-bar"><button className="s-new-preset" onClick={onNew}><UiIcon name="plus" size={15} />新建配置</button><button type="button" className="s-new-preset" onClick={onDuplicate} title="复制当前配置为新副本"><UiIcon name="copy" size={14} />复制配置</button>{presets.map((item) => <div key={item.id} className={`s-preset ${item.id === preset.id ? 'active' : ''}`}><button onClick={() => onSelectPreset(item)}>{item.name}{item.id === preset.id && dirty && <span className="s-preset-dot" title="有未保存修改" />}</button><button className="s-preset-remove" title="删除配置" aria-label={`删除配置 ${item.name}`} onClick={() => onDelete(item)}><UiIcon name="close" size={13} /></button></div>)}{dirty && <span className="s-dirty-label" role="status" aria-live="polite">未保存修改</span>}</div>
+    <div className="s-preset-bar">
+      <button className="s-new-preset" onClick={onNew}><UiIcon name="plus" size={15} />新建配置</button>
+      <button type="button" className="s-new-preset" onClick={onDuplicate} title="复制当前配置为新副本"><UiIcon name="copy" size={14} />复制配置</button>
+      {presets.map((item) => (
+        <div key={item.id} className={`s-preset ${item.id === preset.id ? 'active' : ''}`}>
+          <button onClick={() => onSelectPreset(item)}>
+            {item.id === preset.id ? (preset.name || item.name) : item.name}
+            {item.id === preset.id && dirty && <span className="s-preset-dot" title="有未保存修改" />}
+          </button>
+          <button className="s-preset-remove" title="删除配置" aria-label={`删除配置 ${item.name}`} onClick={() => onDelete(item)}><UiIcon name="close" size={13} /></button>
+        </div>
+      ))}
+      <div className="s-preset-rename">
+        <input
+          type="text"
+          value={preset.name}
+          placeholder="配置名称"
+          aria-label="当前配置名称"
+          title="修改当前配置名称，按 Enter 或点击保存生效"
+          onChange={(event) => onChange({ ...preset, name: event.target.value })}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              onSave();
+            }
+          }}
+        />
+        {dirty && (
+          <button type="button" className="primary s-preset-quick-save" onClick={onSave}>
+            <UiIcon name="save" size={13} />
+            保存
+          </button>
+        )}
+      </div>
+    </div>
     <div className="s-launch">
       <section className="s-card s-core">
         <div className="s-section-heading">
