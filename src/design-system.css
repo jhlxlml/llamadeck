@@ -846,25 +846,29 @@
   padding: 6px 10px;
 }
 .s-picker-list {
-  max-height: 280px;
+  max-height: min(440px, 58vh);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  padding: 4px;
-  gap: 2px;
+  padding: 6px;
+  gap: 4px;
 }
 .simple-app .s-picker-option {
+  flex: 0 0 auto;
   width: 100%;
-  min-height: 0;
-  padding: 8px 10px;
+  min-height: 52px;
+  padding: 9px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
+  display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  justify-content: center;
+  gap: 3px;
   text-align: left;
   font-weight: 500;
+  white-space: normal;
 }
 .simple-app .s-picker-option:hover {
   background: var(--panel-hover);
@@ -2336,11 +2340,12 @@
 .simple-app .s-release-banner button { min-height: 28px; padding: 4px 10px; font-size: 12px; }
 
 /* ModelPicker proper flex truncation & inline preset rename */
-.s-picker-option-name { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; }
-.s-picker-name-text { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
-.s-picker-sub { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
-.simple-app .s-picker-trigger { overflow: hidden; }
+.s-picker-option-name { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; line-height: 1.35; }
+.s-picker-name-text { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
+.s-picker-sub { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.35; color: var(--muted); }
+.simple-app .s-picker-trigger { min-height: 48px; padding: 8px 12px; overflow: hidden; }
 .simple-app .s-picker-option { overflow: hidden; }
+.simple-app .s-picker-clear { min-height: 36px; padding: 6px 12px; }
 .s-preset-rename { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .s-preset-rename input { width: 170px; min-height: 32px; height: 32px; padding: 4px 10px; font-size: 12.5px; }
 .simple-app .s-preset-quick-save { min-height: 32px; padding: 4px 10px; font-size: 12px; }
