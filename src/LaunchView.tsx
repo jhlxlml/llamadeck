@@ -54,6 +54,7 @@ export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]
 export default function LaunchView({ preset, presets, dirty, engines, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onClearEngine, onImport, onExport }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void }) {
   const field = (label: string, child: React.ReactNode) => <label className="s-field"><span>{label}</span>{child}</label>;
   const selectedEngine = engines.find((engine) => engine.id === preset.engineId);
+  const [showApiKey, setShowApiKey] = useState(false);
   const [devices, setDevices] = useState<{ id: string; label: string }[]>([]);
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [devicesError, setDevicesError] = useState('');
@@ -113,14 +114,14 @@ export default function LaunchView({ preset, presets, dirty, engines, primaryMod
   const kvMB = selectedModel ? Math.ceil((preset.contextSize || 4096) * 0.04 * kvFactor * parallelSlots) : 0;
   const totalEstMB = weightMB + kvMB;
   return <>
-    <div className="s-preset-bar"><button className="s-new-preset" onClick={onNew}><UiIcon name="plus" size={16} />新建配置</button><button type="button" className="s-new-preset" onClick={onDuplicate} title="复制当前配置为新副本"><UiIcon name="copy" size={15} />复制配置</button>{presets.map((item) => <div key={item.id} className={`s-preset ${item.id === preset.id ? 'active' : ''}`}><button onClick={() => onSelectPreset(item)}>{item.name}{item.id === preset.id && dirty && <em title="有未保存修改">●</em>}</button><button className="s-preset-remove" title="删除配置" aria-label={`删除配置 ${item.name}`} onClick={() => onDelete(item)}><UiIcon name="close" size={14} /></button></div>)}{dirty && <span className="s-dirty-label" role="status" aria-live="polite">未保存修改</span>}</div>
+    <div className="s-preset-bar"><button className="s-new-preset" onClick={onNew}><UiIcon name="plus" size={15} />新建配置</button><button type="button" className="s-new-preset" onClick={onDuplicate} title="复制当前配置为新副本"><UiIcon name="copy" size={14} />复制配置</button>{presets.map((item) => <div key={item.id} className={`s-preset ${item.id === preset.id ? 'active' : ''}`}><button onClick={() => onSelectPreset(item)}>{item.name}{item.id === preset.id && dirty && <span className="s-preset-dot" title="有未保存修改" />}</button><button className="s-preset-remove" title="删除配置" aria-label={`删除配置 ${item.name}`} onClick={() => onDelete(item)}><UiIcon name="close" size={13} /></button></div>)}{dirty && <span className="s-dirty-label" role="status" aria-live="polite">未保存修改</span>}</div>
     <div className="s-launch">
       <section className="s-card s-core"><h2 className="s-section-title"><UiIcon name="sliders" />运行配置</h2>
         {field('引擎', <div className="s-inline"><select value={preset.engineId} onChange={(event) => onChange({ ...preset, engineId: event.target.value })}><option value="">选择 llama-server</option>{engines.map((engine) => <option key={engine.id} value={engine.id}>{engine.name} · {(engine.kind || 'unknown').toUpperCase()}{!engine.valid ? ' · 无效' : ''}</option>)}</select><button onClick={onClearEngine}>清除</button></div>)}
         <div className="s-field"><span>主模型</span><ModelPicker models={primaryModels} value={preset.modelPath} onChange={(modelPath) => onChange({ ...preset, modelPath })} /></div>
         {suggestedMmproj && (
           <div className="s-asset-hint" role="status">
-            <span>检测到同目录视觉投影：<strong>{suggestedMmproj.name}</strong></span>
+            <span className="s-asset-hint-text"><UiIcon name="sparkles" size={15} /><span>检测到同目录视觉投影：<strong>{suggestedMmproj.name}</strong></span></span>
             <button type="button" onClick={() => onChange({ ...preset, mmprojPath: suggestedMmproj.path })}>
               一键绑定 mmproj
             </button>
@@ -193,8 +194,28 @@ export default function LaunchView({ preset, presets, dirty, engines, primaryMod
       </section>
       <section className="s-card"><h2 className="s-section-title"><UiIcon name="network" />网络</h2>
         {field('监听地址', <select value={preset.host} onChange={(event) => onChange({ ...preset, host: event.target.value })}><option value="127.0.0.1">仅本机 127.0.0.1</option><option value="0.0.0.0">局域网 0.0.0.0</option></select>)}
-        {field('API Key', <input type="password" value={preset.apiKey} placeholder={preset.host === '0.0.0.0' ? '局域网模式必填' : '可选'} onChange={(event) => onChange({ ...preset, apiKey: event.target.value })} />)}
-        <details><summary>高级选项</summary>
+        {field(
+          'API Key',
+          <div className="s-password-wrap">
+            <input
+              type={showApiKey ? 'text' : 'password'}
+              value={preset.apiKey}
+              placeholder={preset.host === '0.0.0.0' ? '局域网模式必填' : '可选'}
+              onChange={(event) => onChange({ ...preset, apiKey: event.target.value })}
+            />
+            <button
+              type="button"
+              className="s-password-toggle"
+              aria-label={showApiKey ? '隐藏 API Key' : '显示 API Key'}
+              title={showApiKey ? '隐藏 API Key' : '显示 API Key'}
+              onClick={() => setShowApiKey((prev) => !prev)}
+            >
+              <UiIcon name={showApiKey ? 'eye-off' : 'eye'} size={15} />
+            </button>
+          </div>,
+        )}
+        <details className="s-advanced"><summary><span>高级选项（mmproj / LoRA / Draft / 设备）</span><UiIcon name="chevron" size={15} /></summary>
+          <div className="s-advanced-body">
           {field('配置名称', <input value={preset.name} onChange={(event) => onChange({ ...preset, name: event.target.value })} />)}
           <div className="s-preset-transfer"><button type="button" onClick={onImport}>导入单个配置</button><button type="button" onClick={onExport}>导出当前配置</button></div>
           {field('视觉投影 (mmproj)', <select value={preset.mmprojPath || ''} onChange={(event) => onChange({ ...preset, mmprojPath: event.target.value })}><option value="">不使用</option>{assets.filter((asset) => asset.kind === 'mmproj').map((asset) => <option key={asset.path} value={asset.path}>{asset.name}</option>)}</select>)}
@@ -267,6 +288,7 @@ export default function LaunchView({ preset, presets, dirty, engines, primaryMod
                 ))}
               </div>
             )}
+          </div>
           </div>
         </details>
         <button className={`s-save-preset ${dirty ? 'primary' : ''}`} onClick={onSave}><UiIcon name="save" size={16} />{dirty ? '保存修改' : '保存当前配置'}</button>

@@ -136,10 +136,10 @@ export default function OfficialParameters({
   const enabledCount = Object.entries(normalizedOptions).filter(([flag, item]) => item?.enabled && (!structuredFlags.has(flag) || ['--parallel', '--temp'].includes(flag))).length;
 
   return <section className={`s-card s-official ${open ? 'open' : ''}`}>
-    <button type="button" className="s-official-summary" aria-expanded={open} onClick={() => officialViews.update(preset.id, { open: !open })}><span><b className="s-section-title"><UiIcon name="tune" />官方参数</b><small>默认关闭，常用参数优先排列</small></span><span>{enabledCount} 项已启用</span><UiIcon name="chevron" size={18} /></button>
+    <button type="button" className="s-official-summary" aria-expanded={open} onClick={() => officialViews.update(preset.id, { open: !open })}><span><b className="s-section-title"><UiIcon name="tune" />官方参数</b><small>默认关闭，按场景模板或分类快速配置</small></span><span className="s-official-badge">{enabledCount} 项已启用</span><UiIcon name="chevron" size={17} /></button>
     {open && <div className="s-official-body">
       <div className="s-template-bar" role="group" aria-label="场景参数模板">
-        <span className="s-template-label">快捷模板：</span>
+        <span className="s-template-label"><UiIcon name="sparkles" size={13} />快捷模板</span>
         {parameterTemplates.map((tpl) => (
           <button
             key={tpl.id}

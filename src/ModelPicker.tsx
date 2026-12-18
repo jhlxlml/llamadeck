@@ -65,7 +65,7 @@ export default function ModelPicker({
           {selected ? (
             <>
               <strong title={selected.name}>
-                {selected.favorite && <span className="s-model-star">★</span>}
+                {selected.favorite && <span className="s-model-star"><UiIcon name="star-filled" size={13} /></span>}
                 {selected.name}
               </strong>
               <small>
@@ -122,7 +122,7 @@ export default function ModelPicker({
                 }}
               >
                 <span className="s-picker-option-name" title={model.path}>
-                  {model.favorite && <span className="s-model-star">★</span>}
+                  {model.favorite && <span className="s-model-star"><UiIcon name="star-filled" size={13} /></span>}
                   {model.name}
                 </span>
                 <small>

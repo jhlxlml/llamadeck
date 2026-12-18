@@ -136,10 +136,12 @@ export default function PlaygroundView({
   if (state.status !== 'ready') {
     return (
       <section className="s-card s-chat-offline">
+        <div className="s-chat-offline-icon"><UiIcon name="message" size={24} /></div>
         <h2>服务尚未就绪</h2>
         <p>内置测试台直连本机 OpenAI 兼容接口（无需打开浏览器），并实时统计首字延迟（TTFT）与生成速度（tok/s）。</p>
         <div className="s-settings-buttons">
           <button className="primary" onClick={onStart}>
+            <UiIcon name="play" size={14} />
             立即启动服务
           </button>
           <button onClick={onGoLaunch}>前往启动配置</button>
@@ -153,7 +155,7 @@ export default function PlaygroundView({
       <div className="s-chat-top">
         <div>
           <strong className="s-section-title">
-            <UiIcon name="terminal" />
+            <UiIcon name="message" size={15} />
             {modelName}
           </strong>
           <small>本机流式测试 · {state.endpoint}</small>
@@ -226,10 +228,12 @@ export default function PlaygroundView({
         />
         {streamingId ? (
           <button type="button" className="danger" onClick={() => void abort()}>
-            停止生成
+            <UiIcon name="stop" size={14} />
+            停止
           </button>
         ) : (
           <button type="button" className="primary" disabled={!input.trim()} onClick={() => void send()}>
+            <UiIcon name="send" size={14} />
             发送
           </button>
         )}

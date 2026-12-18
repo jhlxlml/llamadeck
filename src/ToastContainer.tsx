@@ -10,7 +10,7 @@ export default function ToastContainer() {
     <div className="s-toast-stack" aria-live="polite" aria-atomic="false">
       {toasts.map((item) => (
         <div key={item.id} className={`s-toast ${item.kind}`} role={item.kind === 'error' ? 'alert' : 'status'}>
-          <UiIcon name="info" size={16} />
+          <UiIcon name={item.kind === 'error' || item.kind === 'warning' ? 'alert' : item.kind === 'success' ? 'check' : 'info'} size={15} />
           <span className="s-toast-message">{item.message}</span>
           <button
             type="button"

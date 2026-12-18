@@ -3,16 +3,16 @@ import type { Diagnostic, Engine, Settings, ThemeColor } from './types';
 import UiIcon from './UiIcon';
 
 const colors: { id: ThemeColor; label: string; color: string; soft: string }[] = [
-  { id: 'violet', label: '紫罗兰', color: '#6658d9', soft: '#eeecff' },
-  { id: 'blue', label: '海湾蓝', color: '#3478c7', soft: '#eaf3ff' },
-  { id: 'teal', label: '青绿色', color: '#168e84', soft: '#e7f7f4' },
-  { id: 'rose', label: '玫瑰红', color: '#c15172', soft: '#fff0f4' },
-  { id: 'amber', label: '琥珀金', color: '#b97817', soft: '#fff5df' },
+  { id: 'violet', label: '紫罗兰', color: '#6366f1', soft: '#eef2ff' },
+  { id: 'blue', label: '海湾蓝', color: '#2563eb', soft: '#eff6ff' },
+  { id: 'teal', label: '青绿色', color: '#0d9488', soft: '#f0fdfa' },
+  { id: 'rose', label: '玫瑰红', color: '#e11d48', soft: '#fff1f2' },
+  { id: 'amber', label: '琥珀金', color: '#d97706', soft: '#fffbeb' },
 ];
 
-type SettingsViewProps = { settings: Settings; engines: Engine[]; theme: 'light' | 'dark'; themeColor: ThemeColor; onThemeToggle: () => void; onThemeColor: (color: ThemeColor) => void; onToggleMinimizeToTray: (enabled: boolean) => void; onAddEngine: () => void; onRemoveEngine: (engine: Engine) => void; onAddModels: () => void; onRemoveModels: (directory: string) => void; onExportSettings: () => void; onImportSettings: () => void; onExportWorkspace: () => void; onImportWorkspace: () => void; onOpenReleasePage: () => void };
+type SettingsViewProps = { settings: Settings; engines: Engine[]; theme: 'light' | 'dark'; themeColor: ThemeColor; onThemeToggle: () => void; onThemeColor: (color: ThemeColor) => void; onToggleMinimizeToTray: (enabled: boolean) => void; onAddEngine: () => void; onRemoveEngine: (engine: Engine) => void; onAddModels: () => void; onRemoveModels: (directory: string) => void; onExportSettings: () => void; onImportSettings: () => void; onExportWorkspace: () => void; onImportWorkspace: () => void; onOpenReleasePage: () => void; onRestoreBackup: () => void; onResetSettings: () => void };
 
-export default function SettingsView({ settings, engines, theme, themeColor, onThemeToggle, onThemeColor, onToggleMinimizeToTray, onAddEngine, onRemoveEngine, onAddModels, onRemoveModels, onExportSettings, onImportSettings, onExportWorkspace, onImportWorkspace, onOpenReleasePage }: SettingsViewProps) {
+export default function SettingsView({ settings, engines, theme, themeColor, onThemeToggle, onThemeColor, onToggleMinimizeToTray, onAddEngine, onRemoveEngine, onAddModels, onRemoveModels, onExportSettings, onImportSettings, onExportWorkspace, onImportWorkspace, onOpenReleasePage, onRestoreBackup, onResetSettings }: SettingsViewProps) {
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [diagLoading, setDiagLoading] = useState(false);
 
@@ -35,8 +35,8 @@ export default function SettingsView({ settings, engines, theme, themeColor, onT
     <section className="s-card s-theme-card">
       <div className="s-theme-heading"><div><h2 className="s-section-title"><UiIcon name="palette" />主题颜色</h2><p>选择界面强调色，浅色和深色模式都会同步适配。</p></div></div>
       <div className="s-theme-options">
-        <button className={`s-theme-option s-theme-mode-option ${theme === 'dark' ? 'active' : ''}`} style={{ '--theme-accent': 'var(--accent)', '--theme-soft': 'var(--accent-soft)' } as React.CSSProperties} onClick={onThemeToggle} aria-pressed={theme === 'dark'} title="切换浅色/深色模式"><span className="s-theme-mode-icon"><UiIcon name={theme === 'light' ? 'moon' : 'sun'} size={17} /></span><b>{theme === 'light' ? '浅色模式' : '深色模式'}</b>{theme === 'dark' && <i>✓</i>}</button>
-        {colors.map((item) => <button key={item.id} className={`s-theme-option ${themeColor === item.id ? 'active' : ''}`} style={{ '--theme-accent': item.color, '--theme-soft': item.soft } as React.CSSProperties} onClick={() => onThemeColor(item.id)} aria-pressed={themeColor === item.id}><span className="s-theme-swatch" /><b>{item.label}</b>{themeColor === item.id && <i>✓</i>}</button>)}
+        <button className={`s-theme-option s-theme-mode-option ${theme === 'dark' ? 'active' : ''}`} style={{ '--theme-accent': 'var(--accent)', '--theme-soft': 'var(--accent-soft)' } as React.CSSProperties} onClick={onThemeToggle} aria-pressed={theme === 'dark'} title="切换浅色/深色模式"><UiIcon name={theme === 'light' ? 'moon' : 'sun'} size={15} /><b>{theme === 'light' ? '浅色模式' : '深色模式'}</b>{theme === 'dark' && <UiIcon name="check" size={14} />}</button>
+        {colors.map((item) => <button key={item.id} className={`s-theme-option ${themeColor === item.id ? 'active' : ''}`} style={{ '--theme-accent': item.color, '--theme-soft': item.soft } as React.CSSProperties} onClick={() => onThemeColor(item.id)} aria-pressed={themeColor === item.id}><span className="s-theme-swatch" /><b>{item.label}</b>{themeColor === item.id && <UiIcon name="check" size={14} />}</button>)}
       </div>
       <label className="s-tray-toggle">
         <input
@@ -59,10 +59,11 @@ export default function SettingsView({ settings, engines, theme, themeColor, onT
     </section>
     <section className="s-card s-settings-actions"><h2 className="s-section-title"><UiIcon name="transfer" />配置迁移</h2><p>导出设置只包含目录和外观；导出工作区会同时包含全部预设。</p><div className="s-settings-buttons"><button onClick={onExportSettings}>导出设置</button><button onClick={onImportSettings}>导入设置</button><button onClick={onExportWorkspace}>导出工作区</button><button onClick={onImportWorkspace}>导入工作区</button></div></section>
     <section className="s-card s-settings-actions">
-      <h2 className="s-section-title"><UiIcon name="info" />环境自检</h2>
+      <h2 className="s-section-title"><UiIcon name="activity" />环境自检</h2>
       <p>检测便携数据目录写入权限、NVIDIA GPU 驱动与默认端口状态。</p>
       <div className="s-settings-buttons">
         <button type="button" disabled={diagLoading} onClick={() => void runDiagnostics()}>
+          <UiIcon name="refresh" size={14} />
           {diagLoading ? '检测中…' : '运行环境自检'}
         </button>
         {diagnostics.length > 0 && (
@@ -82,6 +83,14 @@ export default function SettingsView({ settings, engines, theme, themeColor, onT
           ))}
         </div>
       )}
+    </section>
+    <section className="s-card s-settings-actions">
+      <h2 className="s-section-title"><UiIcon name="wrench" />配置维护</h2>
+      <p>每次保存配置都会自动生成 settings.json.backup，损坏时可一键回滚。</p>
+      <div className="s-settings-buttons">
+        <button type="button" onClick={onRestoreBackup}><UiIcon name="refresh" size={14} />恢复最近备份</button>
+        <button type="button" className="danger" onClick={onResetSettings}><UiIcon name="trash" size={14} />恢复默认设置</button>
+      </div>
     </section>
   </div>;
 }
