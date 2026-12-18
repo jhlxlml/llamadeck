@@ -3,6 +3,7 @@ import { applyCommand, commandFor } from './command-model';
 import type { Preset } from './types';
 import UiIcon from './UiIcon';
 import { commandDrafts } from './command-drafts';
+import { confirmDialog } from './confirm-dialog';
 
 export default function CommandSummary({ preset, executable = 'llama-server.exe', onApply }: { preset: Preset; executable?: string; onApply: (preset: Preset) => void }) {
   // Keep the summary compact and consistent with the familiar CLI format;
@@ -20,10 +21,32 @@ export default function CommandSummary({ preset, executable = 'llama-server.exe'
     }
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
   };
-  const refresh = () => { if (commandDrafts.pending(preset.id) && !window.confirm('恢复当前配置会丢弃未应用的命令修改，确定继续吗？')) return; synchronize(true); };
+  const refresh = async () => {
+    if (
+      commandDrafts.pending(preset.id) &&
+      !(await confirmDialog({
+        title: '恢复当前配置',
+        message: '恢复当前配置会丢弃未应用的命令修改，确定继续吗？',
+        confirmLabel: '放弃并恢复',
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    synchronize(true);
+  };
   useEffect(() => synchronize(), [preset, shell, displayExecutable]);
-  const apply = () => {
-    if (commandDrafts.get(preset.id)?.stale && !window.confirm('上方配置已变更。应用命令会以汇总中的完整命令替换当前配置，确定继续吗？')) return;
+  const apply = async () => {
+    if (
+      commandDrafts.get(preset.id)?.stale &&
+      !(await confirmDialog({
+        title: '应用完整命令',
+        message: '上方配置已变更。应用命令会以汇总中的完整命令替换当前配置，确定继续吗？',
+        confirmLabel: '替换并应用',
+      }))
+    ) {
+      return;
+    }
     try { const next = applyCommand(command, preset); commandFor(next); commandDrafts.clear(preset.id); onApply(next); setError(''); }
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
   };

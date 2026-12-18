@@ -85,7 +85,7 @@ function buildServerArguments(preset) {
     args.push(flag, String(value));
   }
 
-  if (preset.draftModelPath) args.push('--model-draft', preset.draftModelPath, '--spec-type', preset.speculativeType);
+  if (preset.draftModelPath) args.push('--model-draft', preset.draftModelPath, '--spec-type', preset.speculativeType || '');
   if (preset.mmprojPath) args.push('--mmproj', preset.mmprojPath);
   for (const lora of preset.loraPaths || []) args.push('--lora', lora);
 
@@ -107,7 +107,7 @@ function buildServerArguments(preset) {
       continue;
     }
     if (managedFlags.has(flag) && !passthroughFlags.has(flag)) {
-      throw Error(`${flag} is already controlled in Launch configuration.`);
+      throw Error(`${flag} 已由启动配置控制。`);
     }
     args.push(flag);
     if (option.takesValue !== false && option.value.trim()) args.push(option.value.trim());

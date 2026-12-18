@@ -11,6 +11,8 @@ import { runtimeLogs } from './runtime-log-store';
 import { commandDrafts } from './command-drafts';
 import { serviceStatus } from './runtime-status';
 import { officialViews } from './official-view-state';
+import ConfirmDialog from './ConfirmDialog';
+import { confirmDialog } from './confirm-dialog';
 
 const emptyPreset: Preset = { id: 'default', name: '默认配置', engineId: '', modelPath: '', loraPaths: [], host: '127.0.0.1', port: 8080, apiKey: '', contextSize: 4096, gpuLayers: -1, parallel: 1, temperature: .8, extraArgs: '', officialArgs: { '--parallel': { enabled: false, value: '1' }, '--temp': { enabled: false, value: '0.8' } } };
 type Page = 'launch' | 'models' | 'server' | 'settings';
@@ -163,7 +165,12 @@ export default function SimpleApp() {
   const openWebUI = async () => { try { await window.llama.openWebUI(); } catch (error) { setNotice(`无法打开 WebUI：${String(error)}`); } };
   const openReleasePage = async () => { const url = 'https://github.com/ggml-org/llama.cpp/releases'; try { if (typeof window.llama.openReleasePage === 'function') { await window.llama.openReleasePage(); return; } window.open(url, '_blank', 'noopener,noreferrer'); } catch (error) { setNotice(`无法打开官方发布页：${String(error)}`); } };
   const openLogs = async () => { const error = await window.llama.openLogs(); if (error) setNotice(error); };
-  const clearDiskLogs = async () => { if (!window.confirm('确定清理磁盘中的运行日志吗？当前服务日志也会停止写入旧文件。')) return; await window.llama.clearLogs(); runtimeLogs.clear(); setNotice('磁盘日志已清理。'); };
+  const clearDiskLogs = async () => {
+    if (!(await confirmDialog({ title: '清理磁盘日志', message: '确定清理磁盘中的运行日志吗？当前服务日志也会停止写入旧文件。', confirmLabel: '清理日志', danger: true }))) return;
+    await window.llama.clearLogs();
+    runtimeLogs.clear();
+    setNotice('磁盘日志已清理。');
+  };
   const copyText = async (text: string, label: string) => { try { await navigator.clipboard.writeText(text); setNotice(`${label}已复制。`); } catch { setNotice('复制失败，请检查系统剪贴板权限。'); } };
 
   const savePreset = async () => { if (commandDrafts.pending(preset.id)) { setNotice('参数汇总有未应用修改，请先点击“识别并应用”后再保存。'); return; } const modelName = models.find((item) => item.path === preset.modelPath)?.name.replace(/\.gguf$/i, ''); const automatic = ['默认配置', '新配置', 'Default server'].includes(preset.name); const next = { ...preset, officialArgs: normalizeOfficialArgs(preset.officialArgs), name: automatic && modelName ? modelName : preset.name || modelName || '未命名配置' }; await window.llama.savePreset(next); setPreset(next); setPresets((items) => [...items.filter((item) => item.id !== next.id), next]); setNotice(`已保存配置：${next.name}`); };
@@ -189,7 +196,14 @@ export default function SimpleApp() {
     return () => window.removeEventListener('keydown', onShortcut);
   }, []);
   const createPreset = () => setPreset({ ...emptyPreset, id: crypto.randomUUID(), name: '新配置', engineId: preset.engineId });
-  const deletePreset = async (item: Preset) => { if (!window.confirm(`删除配置“${item.name}”？`)) return; const remaining = (await window.llama.deletePreset(item.id)).map(normalizePreset); commandDrafts.clear(item.id); officialViews.clear(item.id); setPresets(remaining); if (item.id === preset.id) setPreset(remaining[0] || { ...emptyPreset, id: crypto.randomUUID(), name: '新配置' }); };
+  const deletePreset = async (item: Preset) => {
+    if (!(await confirmDialog({ title: '删除配置', message: `确定删除配置“${item.name}”吗？此操作无法撤销。`, confirmLabel: '删除', danger: true }))) return;
+    const remaining = (await window.llama.deletePreset(item.id)).map(normalizePreset);
+    commandDrafts.clear(item.id);
+    officialViews.clear(item.id);
+    setPresets(remaining);
+    if (item.id === preset.id) setPreset(remaining[0] || { ...emptyPreset, id: crypto.randomUUID(), name: '新配置' });
+  };
   const useModelAsset = async (model: Model) => { const kind = model.kind || 'model'; if (kind === 'mmproj') setPreset({ ...preset, mmprojPath: model.path }); else if (kind === 'draft') setPreset({ ...preset, draftModelPath: model.path, speculativeType: preset.speculativeType || 'draft-simple' }); else if (kind === 'lora') setPreset({ ...preset, loraPaths: [model.path] }); else setPreset({ ...preset, modelPath: model.path }); const recentModels = [model.path, ...(settings.recentModels || []).filter((path) => path !== model.path)].slice(0, 12); await saveSettings({ ...settings, recentModels }); setModels((items) => items.map((item) => item.path === model.path ? { ...item, lastUsed: Date.now() } : item)); setPage('launch'); };
   const toggleFavorite = async (model: Model) => {
     const isFav = settings.favorites.includes(model.path);
@@ -208,15 +222,22 @@ export default function SimpleApp() {
   const presetDirty = !presets.some((item) => item.id === preset.id && JSON.stringify(normalizePreset(item)) === JSON.stringify(normalizePreset(preset)));
   const meaningfulChanges = presetDirty && Boolean(presets.some(item => item.id === preset.id) || preset.engineId || preset.modelPath || preset.extraArgs || Object.values(preset.officialArgs).some(item => item.enabled));
   useEffect(() => { if (typeof window.llama.setUnsavedChanges === 'function') window.llama.setUnsavedChanges(meaningfulChanges || anyCommandPending); }, [meaningfulChanges, anyCommandPending]);
-  const selectPreset = (item: Preset) => { if (item.id === preset.id) return; if ((meaningfulChanges || commandPending) && !window.confirm('当前配置有未保存或未应用修改，确定切换吗？未应用的命令草稿会保留。')) return; setPreset(normalizePreset(item)); };
-  const newPreset = () => { if ((meaningfulChanges || commandPending) && !window.confirm('当前配置有未保存或未应用修改，确定新建配置吗？未应用的命令草稿会保留。')) return; createPreset(); };
+  const selectPreset = async (item: Preset) => {
+    if (item.id === preset.id) return;
+    if ((meaningfulChanges || commandPending) && !(await confirmDialog({ title: '切换配置', message: '当前配置有未保存或未应用修改，确定切换吗？未应用的命令草稿会保留。', confirmLabel: '切换' }))) return;
+    setPreset(normalizePreset(item));
+  };
+  const newPreset = async () => {
+    if ((meaningfulChanges || commandPending) && !(await confirmDialog({ title: '新建配置', message: '当前配置有未保存或未应用修改，确定新建配置吗？未应用的命令草稿会保留。', confirmLabel: '新建' }))) return;
+    createPreset();
+  };
   const exportPreset = async () => {
     if (commandDrafts.pending(preset.id)) { setNotice('请先识别并应用参数汇总的修改，再导出配置。'); return; }
-    if (preset.apiKey && !window.confirm('导出的配置包含 API Key，请妥善保管且不要公开分享。是否继续？')) return;
+    if (preset.apiKey && !(await confirmDialog({ title: '导出含密钥的配置', message: '导出的配置包含 API Key，请妥善保管且不要公开分享。是否继续？', confirmLabel: '继续导出' }))) return;
     try { if (await window.llama.exportPreset(normalizePreset(preset))) setNotice('当前配置已导出。'); } catch (error) { setNotice(`导出失败：${String(error)}`); }
   };
   const importPreset = async () => {
-    if ((meaningfulChanges || commandPending) && !window.confirm('导入会切换到新配置，未保存的表单修改将被放弃；命令草稿会保留。是否继续？')) return;
+    if ((meaningfulChanges || commandPending) && !(await confirmDialog({ title: '导入配置', message: '导入会切换到新配置，未保存的表单修改将被放弃；命令草稿会保留。是否继续？', confirmLabel: '继续导入' }))) return;
     try {
       const imported = await window.llama.importPreset(); if (!imported) return;
       const next = normalizePreset({ ...imported, id: crypto.randomUUID(), engineId: engines.some(item => item.id === imported.engineId) ? imported.engineId : '' });
@@ -231,7 +252,8 @@ export default function SimpleApp() {
       {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDelete={deletePreset} onSave={savePreset} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} />}
       {page === 'models' && <ModelsView models={models} loading={modelsLoading} query={query} directories={settings.modelDirectories} onQuery={setQuery} onAddDirectory={addModels} onScan={() => scan()} onRemoveDirectory={removeModels} onUse={useModelAsset} onToggleFavorite={toggleFavorite} onCheck={checkModel} />}
       {page === 'server' && <ServerView state={state} preset={state.preset || preset} models={models} apiEndpoint={apiEndpoint} onStart={start} onStop={stop} onRestart={restart} onOpenWebUI={openWebUI} onCopy={copyText} onClearLogs={runtimeLogs.clear} onOpenLogs={openLogs} onClearDiskLogs={clearDiskLogs} />}
-      {page === 'settings' && <div className="s-settings-page"><SettingsView settings={settings} engines={engines} theme={theme} themeColor={themeColor} onThemeToggle={toggleTheme} onThemeColor={changeThemeColor} onAddEngine={addEngine} onRemoveEngine={removeEngine} onAddModels={addModels} onRemoveModels={removeModels} onExportSettings={exportSettings} onImportSettings={importSettings} onExportWorkspace={exportWorkspace} onImportWorkspace={importWorkspace} onOpenReleasePage={openReleasePage} /><section className="s-card s-settings-actions"><h2 className="s-section-title"><UiIcon name="wrench" />配置维护</h2><p>保存配置会自动生成 settings.json.backup。</p><div className="s-settings-buttons"><button onClick={async () => { try { const restored = await window.llama.restoreSettings(); clearModelScan(); setSettings(restored); setThemeColor(restored.themeColor || 'violet'); if (restored.modelDirectories.length) await scan(restored.modelDirectories, restored.favorites, restored.recentModels || []); setNotice('已恢复最近一次配置备份。'); } catch (error) { setNotice(String(error)); } }}>恢复最近备份</button><button className="danger" onClick={async () => { if (!window.confirm('恢复默认设置？引擎和模型目录将被清空。')) return; const reset = await window.llama.resetSettings(); setSettings(reset); setThemeColor('violet'); setPreset(emptyPreset); clearModelScan(); setNotice('已恢复默认设置。'); }}>恢复默认设置</button></div></section></div>}
+      {page === 'settings' && <div className="s-settings-page"><SettingsView settings={settings} engines={engines} theme={theme} themeColor={themeColor} onThemeToggle={toggleTheme} onThemeColor={changeThemeColor} onAddEngine={addEngine} onRemoveEngine={removeEngine} onAddModels={addModels} onRemoveModels={removeModels} onExportSettings={exportSettings} onImportSettings={importSettings} onExportWorkspace={exportWorkspace} onImportWorkspace={importWorkspace} onOpenReleasePage={openReleasePage} /><section className="s-card s-settings-actions"><h2 className="s-section-title"><UiIcon name="wrench" />配置维护</h2><p>保存配置会自动生成 settings.json.backup。</p><div className="s-settings-buttons"><button onClick={async () => { try { const restored = await window.llama.restoreSettings(); clearModelScan(); setSettings(restored); setThemeColor(restored.themeColor || 'violet'); if (restored.modelDirectories.length) await scan(restored.modelDirectories, restored.favorites, restored.recentModels || []); setNotice('已恢复最近一次配置备份。'); } catch (error) { setNotice(String(error)); } }}>恢复最近备份</button><button className="danger" onClick={async () => { if (!(await confirmDialog({ title: '恢复默认设置', message: '恢复默认设置会清空引擎和模型目录列表（不删除本地文件）。确定继续吗？', confirmLabel: '恢复默认', danger: true }))) return; const reset = await window.llama.resetSettings(); setSettings(reset); setThemeColor('violet'); setPreset(emptyPreset); clearModelScan(); setNotice('已恢复默认设置。'); }}>恢复默认设置</button></div></section></div>}
     </section>
+    <ConfirmDialog />
   </main>;
 }

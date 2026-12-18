@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildServerArgs } from './argument-builder.cjs';
-import { splitArguments, findConflictingArgument } from '../command-utils.cjs';
+import { splitArguments, findConflictingArgument } from '../command-core.cjs';
 
 const managedFlags = new Set(['--model', '--host', '--port', '--ctx-size', '--gpu-layers', '--parallel', '--temp', '--flash-attn', '--load-mode']);
 
@@ -51,5 +51,15 @@ describe('server argument builder', () => {
       expect(() => buildServerArgs({ ...p, officialArgs: { '--load-mode': { enabled: true, value: 'auto' } } }, { fs })).toThrow(/Raw parameter conflicts/);
       expect(() => buildServerArgs({ ...p, extraArgs: '-c 8192' }, { fs })).toThrow(/Raw parameter conflicts/);
     } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+  });
+
+  it('parses quoted Windows paths and detects direct, equals-form, and short alias conflicts', () => {
+    expect(splitArguments('--model "D:\\AI Models\\q4.gguf" --ctx-size 8192')).toEqual(['--model', 'D:\\AI Models\\q4.gguf', '--ctx-size', '8192']);
+    const managed = new Set(['--model', '--ctx-size', '--gpu-layers']);
+    expect(findConflictingArgument('--model other.gguf', managed)).toBe('--model');
+    expect(findConflictingArgument('--ctx-size=8192', managed)).toBe('--ctx-size=8192');
+    expect(findConflictingArgument('-c 8192', managed)).toBe('-c');
+    expect(findConflictingArgument('-ngl=999', managed)).toBe('-ngl=999');
+    expect(findConflictingArgument('--jinja', managed)).toBeUndefined();
   });
 });

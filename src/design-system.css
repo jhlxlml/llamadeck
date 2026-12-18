@@ -422,6 +422,10 @@
   .s-official-toolbar label { grid-row: auto; }
   .s-official-toolbar button { justify-self: start; }
 }
+.s-confirm-modal > section { max-width: 440px; }
+.s-confirm-modal h2 { margin: 0 0 8px; font-size: 17px; }
+.s-confirm-modal p { margin: 0 0 20px; color: var(--muted); line-height: 1.6; }
+.s-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
 @media (prefers-reduced-motion: reduce) {
   .simple-app *, .simple-app *::after { animation: none; transition: none; }
 }
