@@ -426,6 +426,13 @@
 .s-confirm-modal h2 { margin: 0 0 8px; font-size: 17px; }
 .s-confirm-modal p { margin: 0 0 20px; color: var(--muted); line-height: 1.6; }
 .s-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.s-lora-picker { display: flex; flex-direction: column; gap: 8px; }
+.s-lora-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.s-shard-warn { color: var(--danger); font-weight: 600; }
+.s-server-metrics { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.s-log-filters { display: flex; align-items: center; gap: 8px; margin-left: auto; margin-right: 12px; }
+.s-log-filters input { width: 170px; height: 32px; font-size: 12px; }
+.s-log-filters select { width: auto; height: 32px; font-size: 12px; }
 @media (prefers-reduced-motion: reduce) {
   .simple-app *, .simple-app *::after { animation: none; transition: none; }
 }

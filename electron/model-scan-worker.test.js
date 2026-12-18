@@ -66,4 +66,19 @@ describe('model asset scanner', () => {
     expect(result.assets[0].name).toBe('lora-style.safetensors');
     expect(result.warnings).toHaveLength(1);
   });
+
+  it('aggregates split GGUF shards into one model entry and detects missing shards', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'llamadeck-shards-'));
+    temporaryDirectories.push(directory);
+    fs.writeFileSync(path.join(directory, 'DeepSeek-Q4_K_M-00001-of-00003.gguf'), Buffer.alloc(1024));
+    fs.writeFileSync(path.join(directory, 'DeepSeek-Q4_K_M-00003-of-00003.gguf'), Buffer.alloc(2048));
+
+    const result = await scan('all', directory);
+    expect(result.models).toHaveLength(1);
+    expect(result.models[0].name).toBe('DeepSeek-Q4_K_M-00001-of-00003.gguf');
+    expect(result.models[0].size).toBe(3072);
+    expect(result.models[0].shardCount).toBe(3);
+    expect(result.models[0].foundShards).toBe(2);
+    expect(result.models[0].missingShards).toEqual([2]);
+  });
 });

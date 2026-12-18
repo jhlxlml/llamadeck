@@ -118,7 +118,49 @@ export default function LaunchView({ preset, presets, dirty, engines, primaryMod
           {field('配置名称', <input value={preset.name} onChange={(event) => onChange({ ...preset, name: event.target.value })} />)}
           <div className="s-preset-transfer"><button type="button" onClick={onImport}>导入单个配置</button><button type="button" onClick={onExport}>导出当前配置</button></div>
           {field('视觉投影 (mmproj)', <select value={preset.mmprojPath || ''} onChange={(event) => onChange({ ...preset, mmprojPath: event.target.value })}><option value="">不使用</option>{assets.filter((asset) => asset.kind === 'mmproj').map((asset) => <option key={asset.path} value={asset.path}>{asset.name}</option>)}</select>)}
-          {field('LoRA 适配器', <select value={preset.loraPaths[0] || ''} onChange={(event) => onChange({ ...preset, loraPaths: event.target.value ? [event.target.value] : [] })}><option value="">不使用</option>{assets.filter((asset) => asset.kind === 'lora').map((asset) => <option key={asset.path} value={asset.path}>{asset.name}</option>)}</select>)}
+          {field(
+            'LoRA 适配器（支持多选）',
+            <div className="s-lora-picker">
+              <select
+                value=""
+                onChange={(event) => {
+                  const selected = event.target.value;
+                  if (!selected || preset.loraPaths.includes(selected)) return;
+                  onChange({ ...preset, loraPaths: [...preset.loraPaths, selected] });
+                }}
+              >
+                <option value="">{preset.loraPaths.length ? '继续添加 LoRA…' : '选择要添加的 LoRA'}</option>
+                {assets
+                  .filter((asset) => asset.kind === 'lora' && !preset.loraPaths.includes(asset.path))
+                  .map((asset) => (
+                    <option key={asset.path} value={asset.path}>
+                      {asset.name}
+                    </option>
+                  ))}
+              </select>
+              {preset.loraPaths.length > 0 && (
+                <div className="s-lora-chips">
+                  {preset.loraPaths.map((loraPath) => {
+                    const label = assets.find((asset) => asset.path === loraPath)?.name || loraPath.split(/[\\/]/).pop() || loraPath;
+                    return (
+                      <span className="s-path-item" key={loraPath}>
+                        <span className="s-path-text" title={loraPath}>{label}</span>
+                        <button
+                          type="button"
+                          className="s-path-remove"
+                          title="移除 LoRA"
+                          aria-label={`移除 LoRA ${label}`}
+                          onClick={() => onChange({ ...preset, loraPaths: preset.loraPaths.filter((item) => item !== loraPath) })}
+                        >
+                          <UiIcon name="close" size={14} />
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>,
+          )}
           {field('Draft / Speculative 模型', <select value={preset.draftModelPath || ''} onChange={(event) => onChange({ ...preset, draftModelPath: event.target.value, speculativeType: event.target.value ? (preset.speculativeType || 'draft-simple') : 'none' })}><option value="">不使用</option>{draftModels.map((model) => <option key={model.path} value={model.path}>{model.name}</option>)}</select>)}
           {preset.draftModelPath && field('Draft 类型', <select value={preset.speculativeType || 'draft-simple'} onChange={(event) => onChange({ ...preset, speculativeType: event.target.value as Preset['speculativeType'] })}><option value="draft-simple">Draft simple</option><option value="draft-eagle3">Eagle3</option><option value="draft-mtp">MTP</option><option value="draft-dflash">DFlash</option><option value="draft-dspark">DSpark</option></select>)}
           {field('附加参数', <textarea value={preset.extraArgs} onChange={(event) => onChange({ ...preset, extraArgs: event.target.value })} />)}

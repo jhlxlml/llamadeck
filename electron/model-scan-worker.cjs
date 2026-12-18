@@ -42,6 +42,55 @@ function sizeParameters(source) {
   return Number(match[2]) * (match[1] ? Number(match[1]) : 1) * ({ b: 1, m: 0.001, k: 0.000001 })[match[3].toLowerCase()];
 }
 
+function parseShard(filename) {
+  const match = filename.match(/^(.+)-(\d{5})-of-(\d{5})\.gguf$/i);
+  if (!match) return null;
+  const index = Number(match[2]);
+  const total = Number(match[3]);
+  if (!Number.isInteger(index) || !Number.isInteger(total) || total < 2 || index < 1 || index > total) return null;
+  return { base: match[1], index, total };
+}
+
+function aggregateShards(rawModels) {
+  const standalone = [];
+  const groups = new Map();
+
+  for (const model of rawModels) {
+    const shard = parseShard(model.name);
+    if (!shard) {
+      standalone.push(model);
+      continue;
+    }
+    const key = `${path.dirname(model.path).toLowerCase()}|${shard.base.toLowerCase()}|${shard.total}`;
+    const list = groups.get(key) || [];
+    list.push({ model, shard });
+    groups.set(key, list);
+  }
+
+  for (const entries of groups.values()) {
+    entries.sort((left, right) => left.shard.index - right.shard.index);
+    const primary = entries[0].model;
+    const total = entries[0].shard.total;
+    const totalSize = entries.reduce((sum, entry) => sum + entry.model.size, 0);
+    const present = new Set(entries.map((entry) => entry.shard.index));
+    const missingShards = [];
+    for (let index = 1; index <= total; index += 1) {
+      if (!present.has(index)) missingShards.push(index);
+    }
+    standalone.push({
+      ...primary,
+      size: totalSize,
+      estimatedMemoryMB: Math.ceil((totalSize / 1048576) * 1.2 + 4096 * 0.02),
+      favorite: entries.some((entry) => entry.model.favorite),
+      shardCount: total,
+      foundShards: entries.length,
+      ...(missingShards.length ? { missingShards } : {}),
+    });
+  }
+
+  return standalone;
+}
+
 function scan() {
   const mode = workerData.mode || 'models';
   const wantModels = mode === 'models' || mode === 'all';
@@ -122,16 +171,17 @@ function scan() {
     visit(directory);
   }
 
-  models.sort((left, right) => left.name.localeCompare(right.name));
+  const aggregatedModels = aggregateShards(models);
+  aggregatedModels.sort((left, right) => left.name.localeCompare(right.name));
   assets.sort((left, right) => left.name.localeCompare(right.name));
 
   if (mode === 'all') {
-    return { models, assets, warnings };
+    return { models: aggregatedModels, assets, warnings };
   }
-  if (warnings.length && !models.length && !assets.length) {
+  if (warnings.length && !aggregatedModels.length && !assets.length) {
     throw Error(`扫描未完成，请检查目录权限：${warnings.slice(0, 3).join('\n')}`);
   }
-  return mode === 'assets' ? assets : models;
+  return mode === 'assets' ? assets : aggregatedModels;
 }
 
 parentPort.postMessage(workerData.mode === 'check' ? checkGguf(workerData.file) : scan());

@@ -2,7 +2,7 @@ const aliases = {
   '-m': '--model', '-md': '--model-draft', '-c': '--ctx-size', '-ngl': '--gpu-layers', '--n-gpu-layers': '--gpu-layers', '-fa': '--flash-attn',
   '-ctk': '--cache-type-k', '-ctv': '--cache-type-v', '-b': '--batch-size',
   '-ub': '--ubatch-size', '-t': '--threads', '-tb': '--threads-batch',
-  '-n': '--n-predict', '--predict': '--n-predict', '-np': '--parallel', '--temperature': '--temp', '-lm': '--load-mode', '-rea': '--reasoning',
+  '-n': '--n-predict', '--predict': '--n-predict', '-np': '--parallel', '--temperature': '--temp', '-lm': '--load-mode', '-rea': '--reasoning', '-ot': '--override-tensor',
 };
 
 const managedFlags = new Set([

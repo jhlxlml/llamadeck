@@ -12,7 +12,7 @@ function validateArguments(args, definitions) {
     const definition = known.get(canonicalFlag(rawFlag));
     const flag = canonicalFlag(definition?.flag || rawFlag);
     if (definitions?.length && !definition) throw Error(`当前引擎不支持参数：${rawFlag}`);
-    if (seen.has(flag) && !['--lora', '--lora-scaled'].includes(flag)) throw Error(`参数重复：${rawFlag}`);
+    if (seen.has(flag) && !['--lora', '--lora-scaled', '--override-tensor'].includes(flag)) throw Error(`参数重复：${rawFlag}`);
     seen.add(flag);
     const inline = equal >= 0;
     const takesValue = definition ? definition.takesValue : inline || (args[index + 1] !== undefined && !/^--?[a-z]/i.test(args[index + 1]));

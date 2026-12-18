@@ -18,4 +18,9 @@ describe('shared backend parameter validation', () => {
     expect(() => validateArguments(['--threads', '8', '-t', '4'], definitions)).toThrow(/重复/);
     expect(() => splitArguments('--grammar "unfinished')).toThrow(/未闭合/);
   });
+  it('allows repeatable flags like --override-tensor / -ot', () => {
+    const extDefs = parseHelp('-ot, --override-tensor EXPR  override tensor buffer');
+    const args = splitArguments('-ot blk.0.ffn=CPU --override-tensor blk.1.ffn=CPU');
+    expect(validateArguments(args, extDefs)).toEqual(args);
+  });
 });

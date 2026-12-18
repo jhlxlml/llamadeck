@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray } = require('electron');
 const { spawn, execFile } = require('child_process');
 const { Worker } = require('worker_threads');
 const fs = require('fs'); const path = require('path'); const net = require('net'); const crypto = require('crypto');
@@ -15,6 +15,7 @@ const { preparePresetExport } = require('./services/configuration-transfer.cjs')
 const { diagnose } = require('./services/startup-diagnostics.cjs');
 const os = require('os');
 let win;
+let tray;
 let server = { status: 'stopped' };
 let hasUnsavedChanges = false;
 
@@ -152,7 +153,29 @@ const controller = new ServerController({
 controller.on('state', next => { server = next; emitState(); });
 controller.on('log', emitLog);
 
-function createWindow() { Menu.setApplicationMenu(null); const icon = app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(app.getAppPath(), 'build', 'icon.png'); win = new BrowserWindow({ show: !smokeTest || devSmokeTest, width: 1280, height: 820, minWidth: 960, minHeight: 640, icon, autoHideMenuBar: true, backgroundColor: '#0a0d12', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, backgroundThrottling: !smokeTest } }); win.setMenuBarVisibility(false); win.on('close', event => { if (!quitGuard.approved) { event.preventDefault(); app.quit(); } }); if (!smokeTest || devSmokeTest) win.once('ready-to-show', () => { win.show(); }); win.webContents.setWindowOpenHandler(({ url }) => { if (url === 'https://github.com/ggml-org/llama.cpp/releases') { void shell.openExternal(url); } return { action: 'deny' }; }); win.webContents.on('console-message', entry => { console.error(`[renderer ${entry.sourceId || entry.source || ''}:${entry.lineNumber || entry.line || 0}] ${entry.message}`); }); win.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[load failed ${code}] ${description}: ${url}`)); if (smokeTest) require('./services/renderer-smoke.cjs').verifyRenderer(win, app); if ((!smokeTest || devSmokeTest) && process.env.VITE_DEV_SERVER_URL) win.loadURL(process.env.VITE_DEV_SERVER_URL); else win.loadFile(path.join(__dirname, '../dist/index.html')); }
+function setupTray(icon) {
+  if (smokeTest || tray) return;
+  try {
+    tray = new Tray(icon);
+    tray.setToolTip('LlamaDeck');
+    const showWindow = () => {
+      if (!win || win.isDestroyed()) return;
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    };
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: '显示 LlamaDeck', click: showWindow },
+        { type: 'separator' },
+        { label: '退出 LlamaDeck', click: () => app.quit() },
+      ]),
+    );
+    tray.on('click', showWindow);
+  } catch {}
+}
+
+function createWindow() { Menu.setApplicationMenu(null); const icon = app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(app.getAppPath(), 'build', 'icon.png'); setupTray(icon); win = new BrowserWindow({ show: !smokeTest || devSmokeTest, width: 1280, height: 820, minWidth: 960, minHeight: 640, icon, autoHideMenuBar: true, backgroundColor: '#0a0d12', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, backgroundThrottling: !smokeTest } }); win.setMenuBarVisibility(false); win.on('close', event => { if (!quitGuard.approved) { event.preventDefault(); app.quit(); } }); if (!smokeTest || devSmokeTest) win.once('ready-to-show', () => { win.show(); }); win.webContents.setWindowOpenHandler(({ url }) => { if (url === 'https://github.com/ggml-org/llama.cpp/releases') { void shell.openExternal(url); } return { action: 'deny' }; }); win.webContents.on('console-message', entry => { console.error(`[renderer ${entry.sourceId || entry.source || ''}:${entry.lineNumber || entry.line || 0}] ${entry.message}`); }); win.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[load failed ${code}] ${description}: ${url}`)); if (smokeTest) require('./services/renderer-smoke.cjs').verifyRenderer(win, app); if ((!smokeTest || devSmokeTest) && process.env.VITE_DEV_SERVER_URL) win.loadURL(process.env.VITE_DEV_SERVER_URL); else win.loadFile(path.join(__dirname, '../dist/index.html')); }
 function registerIpc() {
   ipcMain.on('app:dirty-state', (event, dirty) => { if (!smokeTest && event.sender === win?.webContents && typeof dirty === 'boolean') hasUnsavedChanges = dirty; });
   ipcMain.handle('dialog:folder', async () => { const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); return result.canceled ? undefined : result.filePaths[0]; });
