@@ -1,0 +1,41 @@
+import type { Asset, Engine, Model, Preset, PreflightCheck, ServerState } from './types';
+import CommandSummary from './CommandSummary';
+import OfficialParameters from './OfficialParameters';
+import UiIcon from './UiIcon';
+
+export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]; loading?: boolean }) {
+  const problems = checks.filter((check) => !check.ok);
+  return <div className={`s-preflight ${problems.length ? 'has-problems' : 'ok'}`}>
+    <div className="s-preflight-summary"><span className="s-preflight-dot" />{loading ? '检查中…' : problems.length ? `${problems.length} 项启动检查需要处理` : '启动前检查通过'}{problems.length > 0 && <details><summary>查看建议</summary><div className="s-preflight-details">{problems.map((check) => <div key={check.name} className="s-preflight-item"><b>{check.name}</b><span>{check.detail}</span>{check.advice && <small>{check.advice}</small>}</div>)}</div></details>}</div>
+  </div>;
+}
+
+export default function LaunchView({ preset, presets, dirty, engines, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDelete, onSave, onClearEngine, onImport, onExport }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void }) {
+  const field = (label: string, child: React.ReactNode) => <label className="s-field"><span>{label}</span>{child}</label>;
+  return <>
+    <div className="s-preset-bar"><button className="s-new-preset" onClick={onNew}><UiIcon name="plus" size={16} />新建配置</button>{presets.map((item) => <div key={item.id} className={`s-preset ${item.id === preset.id ? 'active' : ''}`}><button onClick={() => onSelectPreset(item)}>{item.name}{item.id === preset.id && dirty && <em title="有未保存修改">●</em>}</button><button className="s-preset-remove" title="删除配置" aria-label={`删除配置 ${item.name}`} onClick={() => onDelete(item)}><UiIcon name="close" size={14} /></button></div>)}{dirty && <span className="s-dirty-label" role="status" aria-live="polite">未保存修改</span>}</div>
+    <div className="s-launch">
+      <section className="s-card s-core"><h2 className="s-section-title"><UiIcon name="sliders" />运行配置</h2>
+        {field('引擎', <div className="s-inline"><select value={preset.engineId} onChange={(event) => onChange({ ...preset, engineId: event.target.value })}><option value="">选择 llama-server</option>{engines.map((engine) => <option key={engine.id} value={engine.id}>{engine.name} · {(engine.kind || 'unknown').toUpperCase()}{!engine.valid ? ' · 无效' : ''}</option>)}</select><button onClick={onClearEngine}>清除</button></div>)}
+        {field('主模型', <select value={preset.modelPath} onChange={(event) => onChange({ ...preset, modelPath: event.target.value })}><option value="">选择主 GGUF 模型</option>{primaryModels.map((model) => <option key={model.path} value={model.path}>{model.name}</option>)}</select>)}
+        <div className="s-grid">{field('上下文', <input type="number" value={preset.contextSize} onChange={(event) => onChange({ ...preset, contextSize: +event.target.value, officialArgs: { ...preset.officialArgs, '--ctx-size': { enabled: true, value: event.target.value } } })} />)}<div className="s-field"><div className="s-gpu-header"><span>GPU 层数</span><label className="s-param-switch s-gpu-switch" title={preset.officialArgs['--gpu-layers']?.enabled === false ? '启用 GPU 层数参数' : '关闭 GPU 层数参数'}><input type="checkbox" aria-label="启用 GPU 层数参数" checked={preset.officialArgs['--gpu-layers']?.enabled !== false} onChange={(event) => onChange({ ...preset, officialArgs: { ...preset.officialArgs, '--gpu-layers': { enabled: event.target.checked, value: String(preset.gpuLayers) } } })} /><span aria-hidden="true" /><em>{preset.officialArgs['--gpu-layers']?.enabled === false ? '关' : '开'}</em></label></div><input aria-label="GPU 层数" type="number" value={preset.gpuLayers} disabled={preset.officialArgs['--gpu-layers']?.enabled === false} onChange={(event) => { const gpuLayers = +event.target.value; const current = preset.officialArgs['--gpu-layers']; onChange({ ...preset, gpuLayers, ...(current ? { officialArgs: { ...preset.officialArgs, '--gpu-layers': { ...current, value: String(gpuLayers) } } } : {}) }); }} /></div>{field('端口', <input type="number" value={preset.port} onChange={(event) => onChange({ ...preset, port: +event.target.value })} />)}</div>
+      </section>
+      <section className="s-card"><h2 className="s-section-title"><UiIcon name="network" />网络</h2>
+        {field('监听地址', <select value={preset.host} onChange={(event) => onChange({ ...preset, host: event.target.value })}><option value="127.0.0.1">仅本机 127.0.0.1</option><option value="0.0.0.0">局域网 0.0.0.0</option></select>)}
+        {field('API Key', <input type="password" value={preset.apiKey} placeholder={preset.host === '0.0.0.0' ? '局域网模式必填' : '可选'} onChange={(event) => onChange({ ...preset, apiKey: event.target.value })} />)}
+        <details><summary>高级选项</summary>
+          {field('配置名称', <input value={preset.name} onChange={(event) => onChange({ ...preset, name: event.target.value })} />)}
+          <div className="s-preset-transfer"><button type="button" onClick={onImport}>导入单个配置</button><button type="button" onClick={onExport}>导出当前配置</button></div>
+          {field('视觉投影 (mmproj)', <select value={preset.mmprojPath || ''} onChange={(event) => onChange({ ...preset, mmprojPath: event.target.value })}><option value="">不使用</option>{assets.filter((asset) => asset.kind === 'mmproj').map((asset) => <option key={asset.path} value={asset.path}>{asset.name}</option>)}</select>)}
+          {field('LoRA 适配器', <select value={preset.loraPaths[0] || ''} onChange={(event) => onChange({ ...preset, loraPaths: event.target.value ? [event.target.value] : [] })}><option value="">不使用</option>{assets.filter((asset) => asset.kind === 'lora').map((asset) => <option key={asset.path} value={asset.path}>{asset.name}</option>)}</select>)}
+          {field('Draft / Speculative 模型', <select value={preset.draftModelPath || ''} onChange={(event) => onChange({ ...preset, draftModelPath: event.target.value, speculativeType: event.target.value ? (preset.speculativeType || 'draft-simple') : 'none' })}><option value="">不使用</option>{draftModels.map((model) => <option key={model.path} value={model.path}>{model.name}</option>)}</select>)}
+          {preset.draftModelPath && field('Draft 类型', <select value={preset.speculativeType || 'draft-simple'} onChange={(event) => onChange({ ...preset, speculativeType: event.target.value as Preset['speculativeType'] })}><option value="draft-simple">Draft simple</option><option value="draft-eagle3">Eagle3</option><option value="draft-mtp">MTP</option><option value="draft-dflash">DFlash</option><option value="draft-dspark">DSpark</option></select>)}
+          {field('附加参数', <textarea value={preset.extraArgs} onChange={(event) => onChange({ ...preset, extraArgs: event.target.value })} />)}
+        </details>
+        <button className={`s-save-preset ${dirty ? 'primary' : ''}`} onClick={onSave}><UiIcon name="save" size={16} />{dirty ? '保存修改' : '保存当前配置'}</button>
+      </section>
+    </div>
+    <OfficialParameters engine={engines.find((engine) => engine.id === preset.engineId)} preset={preset} onChange={onChange} />
+    <CommandSummary key={preset.id} preset={preset} executable={engines.find((engine) => engine.id === preset.engineId)?.executablePath || 'llama-server.exe'} onApply={onChange} />
+  </>;
+}

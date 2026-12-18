@@ -1,0 +1,15 @@
+export type Language = 'zh-CN' | 'en';
+export type Engine = { id:string; name:string; path:string; executablePath?:string; version?:string; kind?:'cpu'|'cuda'|'vulkan'|'rocm'|'sycl'|'opencl'|'unknown'; valid:boolean; message:string };
+export type ParameterDefinition = { flag:string; aliases:string[]; description:string; takesValue:boolean; valueHint?:string; type?:'boolean'|'enum'|'number'|'string'; defaultValue?:string; range?:string };
+export type AssetKind = 'model'|'mmproj'|'lora'|'draft';
+export type Asset = { path:string; name:string; kind:Exclude<AssetKind,'model'> };
+export type Model = { path:string; name:string; kind?:AssetKind; size:number; architecture?:string; quantization?:string; parameterCount?:number; contextLength?:number; estimatedMemoryMB?:number; recommendedGpuLayers?:number; favorite:boolean; lastUsed?:number };
+export type ThemeColor = 'violet'|'blue'|'teal'|'rose'|'amber';
+export type Settings = { language:Language; modelDirectories:string[]; engines:Engine[]; favorites:string[]; recentModels?:string[]; themeColor?:ThemeColor };
+export type Preset = { id:string; name:string; engineId:string; modelPath:string; draftModelPath?:string; speculativeType?:'none'|'draft-simple'|'draft-eagle3'|'draft-mtp'|'draft-dflash'|'draft-dspark'; mmprojPath?:string; loraPaths:string[]; host:string; port:number; apiKey:string; contextSize:number; gpuLayers:number; parallel:number; temperature:number; extraArgs:string; officialArgs:Record<string,{enabled:boolean;value:string;takesValue?:boolean}> };
+export type StartupDiagnostic = { code:'cuda'|'memory'|'parameter'|'port'|'model'|'generic'; title:string; detail:string; action:string };
+export type ServerState = { status:'stopped'|'starting'|'ready'|'failed'; phase?:'starting'|'loading-model'|'initializing-gpu'|'ready'|'stopping'|'failed'; health?:{status:'healthy'|'degraded';message?:string}; pid?:number; startedAt?:number; endpoint?:string; command?:string; message?:string; diagnostic?:StartupDiagnostic; preset?:Preset };
+export type Diagnostic = { name:string; level:'ok'|'warning'|'error'; detail:string; advice?:string };
+export type PreflightCheck = { name:string; ok:boolean; detail:string; level?:'ok'|'warning'|'error'; advice?:string };
+export type ModelCheckResult = { valid:boolean; message:string; size?:number; modifiedAt?:number };
+export type SystemStats = { cpuPercent:number; memoryUsedMB:number; memoryTotalMB:number; temperatureC:number|null; uptime?:number; memoryMB?:number; gpuUsedMB?:number; gpuTotalMB?:number; gpuName?:string; promptTokens?:number; predictedTokens?:number; requests?:number };

@@ -1,0 +1,43 @@
+import type { Asset, Diagnostic, Engine, Model, ModelCheckResult, ParameterDefinition, Preset, PreflightCheck, ServerState, Settings, SystemStats } from './types';
+
+declare global {
+  interface Window {
+    llama: {
+      setUnsavedChanges: (dirty: boolean) => void;
+      loadSettings: () => Promise<Settings>;
+      saveSettings: (value: Settings) => Promise<void>;
+      restoreSettings: () => Promise<Settings>;
+      resetSettings: () => Promise<Settings>;
+      exportSettings: () => Promise<boolean>;
+      importSettings: () => Promise<Settings | undefined>;
+      exportWorkspace: () => Promise<boolean>;
+      importWorkspace: () => Promise<{ settings: Settings; presets: Preset[] } | undefined>;
+      listPresets: () => Promise<Preset[]>;
+      savePreset: (value: Preset) => Promise<void>;
+      deletePreset: (id: string) => Promise<Preset[]>;
+      exportPreset: (value: Preset) => Promise<boolean>;
+      importPreset: () => Promise<Preset | undefined>;
+      exportDiagnostics: (value: Diagnostic[]) => Promise<boolean>;
+      importEngine: (directory: string) => Promise<Engine>;
+      engineOptions: (engine: Engine, force?: boolean) => Promise<ParameterDefinition[]>;
+      scanModels: (value: { directories: string[]; favorites: string[]; recentModels?: string[] }) => Promise<Model[]>;
+      scanAssets: (directories: string[]) => Promise<Asset[]>;
+      checkModel: (file: string) => Promise<ModelCheckResult>;
+      serverState: () => Promise<ServerState>;
+      serverStats: () => Promise<SystemStats>;
+      startServer: (value: { preset: Preset; engine?: Engine }) => Promise<ServerState>;
+      validateServer: (value: { preset: Preset; engine?: Engine }) => Promise<PreflightCheck[]>;
+      stopServer: () => Promise<void>;
+      openWebUI: () => Promise<string>;
+      openReleasePage: () => Promise<string>;
+      openLogs: () => Promise<string>;
+      clearLogs: () => Promise<boolean>;
+      runDiagnostics: () => Promise<Diagnostic[]>;
+      pickFolder: () => Promise<string | undefined>;
+      onLog: (callback: (value: string) => void) => () => void;
+      onState: (callback: (value: ServerState) => void) => () => void;
+    };
+  }
+}
+
+export {};

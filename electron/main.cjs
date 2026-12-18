@@ -1,0 +1,219 @@
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
+const { spawn, execFile } = require('child_process');
+const { Worker } = require('worker_threads');
+const fs = require('fs'); const path = require('path'); const net = require('net'); const crypto = require('crypto');
+const { formatCommand } = require('./command-core.cjs');
+const { parseHelp } = require('./help-parser.cjs');
+const { terminateProcessTree } = require('./services/process-manager.cjs');
+const { waitForHealth: probeServerHealth, health: checkServerHealth } = require('./services/server-probe.cjs');
+const { buildServerArgs } = require('./services/argument-builder.cjs');
+const { ServerController } = require('./services/server-controller.cjs');
+const { createConfigStore, normalizeSettings, normalizePreset, normalizePresets, portableRoot } = require('./services/config-store.cjs');
+const { createLogBuffer } = require('./services/log-buffer.cjs');
+const { createQuitGuard } = require('./services/quit-guard.cjs');
+const { preparePresetExport } = require('./services/configuration-transfer.cjs');
+const { diagnose } = require('./services/startup-diagnostics.cjs');
+const os = require('os');
+let win, child; let server = { status: 'stopped' };
+let hasUnsavedChanges = false;
+
+const devSmokeTest = process.argv.includes('--dev-smoke-test');
+const smokeTest = devSmokeTest || process.argv.includes('--smoke-test');
+const dataRoot = smokeTest ? fs.mkdtempSync(path.join(os.tmpdir(), 'llamadeck-smoke-')) : portableRoot({ packaged: app.isPackaged, executable: process.execPath, appPath: app.getAppPath() });
+const root = () => dataRoot;
+const store = createConfigStore(dataRoot);
+app.disableHardwareAcceleration();
+// app.getAppPath() points inside app.asar in a packaged build, which is read-only.
+// Keep Electron's profile beside the portable EXE with the rest of its user data.
+const profile = path.join(root(), 'electron-profile');
+try { fs.mkdirSync(profile, { recursive: true }); fs.accessSync(root(), fs.constants.W_OK); app.setPath('userData', profile); }
+catch (error) { dialog.showErrorBox('便携数据目录不可写', `${root()}\n请将应用移至可写目录，不会静默改用用户目录。\n${error.message}`); app.exit(1); }
+const ensure = () => { for (const dir of ['', 'logs']) fs.mkdirSync(path.join(root(), dir), { recursive: true }); return root(); };
+const json = (name, fallback) => store.read(name, fallback);
+const write = (name, value) => store.write(name, value);
+
+// Releases have used both llama-server.exe (current) and server.exe (older
+// Windows builds). Search a few levels so users can select either the unpacked
+// archive root or its bin/build subdirectory.
+async function engineRecord(dir) {
+  const inspection = await inspectAsync(dir); let version;
+  if (inspection.valid) { try { version = (await execute(inspection.executablePath, ['--version'])).trim().split(/\r?\n/)[0]; } catch (error) { return { id: crypto.randomUUID(), name: path.basename(dir), path: dir, ...inspection, valid: false, message: error.message }; } }
+  return { id: crypto.randomUUID(), name: path.basename(dir), path: dir, ...inspection, version };
+}
+function normaliseSettings(settings) {
+  return normalizeSettings(settings);
+}
+function startupDiagnostic(text) { return diagnose(text); }
+function emitState() { if (server.status === 'failed' && !server.diagnostic) server = { ...server, diagnostic: startupDiagnostic(server.message) }; win?.webContents.send('server:state', server); }
+const logBuffer = createLogBuffer(path.join(root(), 'logs'), text => { if (win && !win.isDestroyed()) win.webContents.send('server:log', text); });
+function emitLog(text) { if (text) logBuffer.push(text); }
+function workerRequest(file, workerData) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(path.join(__dirname, file), { workerData }); let settled = false;
+    const timer = setTimeout(() => { if (!settled) { settled = true; void worker.terminate(); reject(Error('目录扫描超时')); } }, 60000);
+    worker.once('message', value => { settled = true; clearTimeout(timer); resolve(value); });
+    worker.once('error', error => { settled = true; clearTimeout(timer); reject(error); });
+    worker.once('exit', code => { clearTimeout(timer); if (!settled) reject(Error(`扫描进程提前退出 (${code})`)); });
+  });
+}
+function scanInWorker(mode, directories, favorites = [], recentModels = []) { return workerRequest('model-scan-worker.cjs', { mode, directories, favorites, recentModels }); }
+function inspectAsync(directory) { return workerRequest('engine-worker.cjs', { directory }); }
+function execute(executable, args, timeout = 8000) {
+  return new Promise((resolve, reject) => execFile(executable, args, { windowsHide: true, timeout, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
+    if (error) reject(Error(`${path.basename(executable)} 自检失败：${error.message}\n${stderr || stdout || ''}`));
+    else resolve(`${stdout || ''}\n${stderr || ''}`);
+  }));
+}
+const capabilityCache = new Map();
+async function helpOptions(executable, force = false) {
+  const stat = await fs.promises.stat(executable), key = `${executable}|${stat.size}|${stat.mtimeMs}`;
+  if (!force && capabilityCache.has(key)) return capabilityCache.get(key);
+  const pending = execute(executable, ['--help']).then(text => { const options = parseHelp(text); if (!options.length) throw Error('引擎 --help 未返回可识别的参数'); return options; });
+  capabilityCache.set(key, pending); if (capabilityCache.size > 16) capabilityCache.delete(capabilityCache.keys().next().value);
+  try { return await pending; } catch (error) { capabilityCache.delete(key); throw error; }
+}
+function isPortFree(port, host = '127.0.0.1') {
+  return new Promise(resolve => {
+    const socket = net.createServer();
+    socket.once('error', () => resolve(false));
+    socket.once('listening', () => socket.close(() => resolve(true)));
+    socket.listen(port, host);
+  });
+}
+async function serverStats() {
+  const result = { ...systemStats(), uptime: server.startedAt ? Math.max(0, Math.floor((Date.now() - server.startedAt) / 1000)) : 0, memoryMB: 0, gpuUsedMB: 0, gpuTotalMB: 0, gpuName: '', promptTokens: 0, predictedTokens: 0, requests: 0 };
+  if (server.pid) { try { const text = await execute('tasklist', ['/FI', 'PID eq ' + server.pid, '/FO', 'CSV', '/NH'], 1500); const match = text.match(/"([0-9.,]+) K"/i); if (match) result.memoryMB = Math.round(Number(match[1].replace(/,/g, '')) / 1024); } catch {} }
+  try { const values = (await execute('nvidia-smi', ['--query-gpu=name,memory.used,memory.total', '--format=csv,noheader,nounits'], 1500)).trim().split(','); if (values.length >= 3) { result.gpuName = values[0].trim(); result.gpuUsedMB = Number(values[1]) || 0; result.gpuTotalMB = Number(values[2]) || 0; } } catch {}
+  return result;
+}
+function systemStats() { const total = os.totalmem(), free = os.freemem(); return { cpuPercent: 0, memoryTotalMB: Math.round(total / 1048576), memoryUsedMB: Math.round((total - free) / 1048576), temperatureC: null }; }
+
+function registered(file, directories) {
+  try {
+    const target = fs.realpathSync(file);
+    return directories.some(directory => {
+      try { const relative = path.relative(fs.realpathSync(directory), target); return Boolean(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative); } catch { return false; }
+    });
+  } catch { return false; }
+}
+async function validateLaunch(input) {
+  const preset = normalizePreset(input?.preset), engine = input?.engine, checks = [];
+  const inspection = await inspectAsync(engine?.path);
+  checks.push({ name: '引擎文件', ok: inspection.valid === true, detail: inspection.executablePath || inspection.message, advice: '重新选择有效的 llama.cpp 引擎目录。' });
+  const settings = json('settings.json', {});
+  const engineRegistered = settings.engines.some(item => item.id === engine?.id && typeof engine?.path === 'string' && path.resolve(item.path).toLowerCase() === path.resolve(engine.path).toLowerCase());
+  checks.push({ name: '引擎注册', ok: engineRegistered, detail: engineRegistered ? '已添加引擎目录' : '该引擎已移除或尚未添加', advice: '在设置中重新添加引擎目录。' });
+  for (const [name, file] of [['主模型', preset.modelPath], ['Draft 模型', preset.draftModelPath], ['mmproj', preset.mmprojPath], ...preset.loraPaths.map(file => ['LoRA', file])]) {
+    if (!file && name !== '主模型') continue;
+    let valid = false;
+    try { valid = Boolean(file && fs.statSync(file).isFile() && registered(file, settings.modelDirectories)); } catch {}
+    checks.push({ name, ok: valid, detail: file || '未选择模型', advice: '文件必须存在且属于当前已添加的模型目录。' });
+  }
+  const validPort = Number.isInteger(preset.port) && preset.port > 0 && preset.port < 65536;
+  const validHost = ['127.0.0.1', '0.0.0.0'].includes(preset.host);
+  checks.push({ name: '监听地址', ok: validHost, detail: preset.host, advice: '请选择本机或局域网监听。' });
+  const freePort = validPort && validHost && await isPortFree(preset.port, preset.host);
+  checks.push({ name: '端口', ok: freePort, detail: !validPort ? '端口应为 1–65535 的整数' : freePort ? `${preset.port} 可用` : `Port ${preset.port} is already in use.`, advice: '更换端口或停止占用它的程序。' });
+  checks.push({ name: '局域网安全', ok: preset.host === '127.0.0.1' || Boolean(preset.apiKey.trim()), detail: preset.host === '127.0.0.1' ? '仅本机监听' : '局域网监听需要 API Key', advice: '设置 API Key 后再启动。' });
+  let args;
+  try {
+    const definitions = inspection.valid ? await helpOptions(inspection.executablePath) : undefined;
+    args = buildServerArgs(preset, { fs, definitions });
+    checks.push({ name: '启动参数', ok: true, detail: '结构化参数、附加参数及引擎能力检查通过' });
+  } catch (error) { checks.push({ name: '启动参数', ok: false, detail: error.message, advice: '修正参数；自检失败时检查引擎 DLL 或驱动。' }); }
+  try {
+    const estimate = Math.ceil(fs.statSync(preset.modelPath).size / 1048576 * 1.2 + preset.contextSize * .02), available = Math.floor(os.freemem() / 1048576);
+    checks.push({ name: '内存预估', ok: estimate <= available, level: estimate <= available ? 'ok' : 'warning', detail: `粗略预估 ${estimate} MB，系统可用 ${available} MB`, advice: '启发式预估，不包含可靠显存估算；警告不阻止启动。' });
+  } catch {}
+  return { checks, preset, executable: inspection.executablePath, args };
+}
+const controller = new ServerController({
+  spawn: (executable, args, options) => { child = spawn(executable, args, options); child.stdout?.setEncoding('utf8'); child.stderr?.setEncoding('utf8'); return child; },
+  waitForHealth: probeServerHealth, healthCheck: checkServerHealth, terminate: terminateProcessTree, formatCommand, diagnose,
+  prepare: async input => {
+    const result = await validateLaunch(input), failures = result.checks.filter(check => !check.ok && check.level !== 'warning');
+    if (failures.length) throw Error(failures.map(check => `${check.name}：${check.detail}`).join('\n'));
+    // Registration may change while asynchronous help/port checks are pending.
+    const latestSettings = json('settings.json', {});
+    if (!latestSettings.engines.some(item => item.id === input.engine.id && path.resolve(item.path).toLowerCase() === path.resolve(input.engine.path).toLowerCase())) throw Error('准备启动期间引擎目录已移除，请重新选择。');
+    for (const file of [result.preset.modelPath, result.preset.draftModelPath, result.preset.mmprojPath, ...result.preset.loraPaths].filter(Boolean)) {
+      if (!registered(file, latestSettings.modelDirectories)) throw Error('准备启动期间模型目录已移除，请重新选择。');
+    }
+    const sizeGB = fs.statSync(result.preset.modelPath).size / 1073741824;
+    return { ...result, cwd: path.dirname(result.executable), endpoint: `http://${result.preset.host}:${result.preset.port}`, probeEndpoint: `http://127.0.0.1:${result.preset.port}`, timeoutMs: (sizeGB >= 12 ? 120 : sizeGB >= 4 ? 90 : 60) * 1000 };
+  },
+});
+controller.on('state', next => { server = next; if (next.status === 'stopped' || next.status === 'failed') child = undefined; emitState(); });
+controller.on('log', emitLog);
+
+function createWindow() { Menu.setApplicationMenu(null); const icon = app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(app.getAppPath(), 'build', 'icon.png'); win = new BrowserWindow({ show: !smokeTest || devSmokeTest, width: 1280, height: 820, minWidth: 960, minHeight: 640, icon, autoHideMenuBar: true, backgroundColor: '#0a0d12', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: !smokeTest } }); win.setMenuBarVisibility(false); win.on('close', event => { if (!quitGuard.approved) { event.preventDefault(); app.quit(); } }); if (!smokeTest || devSmokeTest) win.once('ready-to-show', () => { win.show(); }); win.webContents.setWindowOpenHandler(({ url }) => { if (url === 'https://github.com/ggml-org/llama.cpp/releases') { void shell.openExternal(url); } return { action: 'deny' }; }); win.webContents.on('console-message', entry => { console.error(`[renderer ${entry.sourceId || entry.source || ''}:${entry.lineNumber || entry.line || 0}] ${entry.message}`); }); win.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[load failed ${code}] ${description}: ${url}`)); if (smokeTest) require('./services/renderer-smoke.cjs').verifyRenderer(win, app); if ((!smokeTest || devSmokeTest) && process.env.VITE_DEV_SERVER_URL) win.loadURL(process.env.VITE_DEV_SERVER_URL); else win.loadFile(path.join(__dirname, '../dist/index.html')); }
+function registerIpc() {
+  ipcMain.on('app:dirty-state', (event, dirty) => { if (!smokeTest && event.sender === win?.webContents && typeof dirty === 'boolean') hasUnsavedChanges = dirty; });
+  ipcMain.handle('dialog:folder', async () => { const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); return result.canceled ? undefined : result.filePaths[0]; });
+  ipcMain.handle('settings:load', () => normaliseSettings(json('settings.json', { language: 'zh-CN', modelDirectories: [], engines: [], favorites: [] })));
+  ipcMain.handle('settings:save', (_event, settings) => write('settings.json', settings));
+  ipcMain.handle('settings:restore', () => store.restore('settings.json'));
+  ipcMain.handle('settings:reset', () => { const settings = { language: 'zh-CN', modelDirectories: [], engines: [], favorites: [] }; write('settings.json', settings); return settings; });
+  ipcMain.handle('settings:export', async () => { const result = await dialog.showSaveDialog(win, { defaultPath: 'llamadeck-settings.json', filters: [{ name: 'JSON', extensions: ['json'] }] }); if (!result.canceled && result.filePath) fs.writeFileSync(result.filePath, JSON.stringify(normaliseSettings(json('settings.json', {})), null, 2)); return !result.canceled; });
+  ipcMain.handle('settings:import', async () => { const result = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] }); if (result.canceled || !result.filePaths[0]) return undefined; const settings = normaliseSettings(JSON.parse(fs.readFileSync(result.filePaths[0], 'utf8'))); write('settings.json', settings); return settings; });
+  ipcMain.handle('workspace:export', async () => { const result = await dialog.showSaveDialog(win, { defaultPath: 'llamadeck-workspace.json', filters: [{ name: 'JSON', extensions: ['json'] }] }); if (!result.canceled && result.filePath) { const settings = normaliseSettings(json('settings.json', {})); const presets = json('presets.json', []).filter(item => item && item.id); fs.writeFileSync(result.filePath, JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), settings, presets }, null, 2)); } return !result.canceled; });
+  ipcMain.handle('workspace:import', async () => {
+    const result = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
+    if (result.canceled || !result.filePaths[0]) return undefined;
+    const bundle = JSON.parse(fs.readFileSync(result.filePaths[0], 'utf8'));
+    const settings = normaliseSettings(bundle.settings || bundle), presets = normalizePresets(bundle.presets || []);
+    const oldSettings = json('settings.json', {}), oldPresets = json('presets.json', []);
+    try { write('settings.json', settings); write('presets.json', presets); }
+    catch (error) { store.write('settings.json', oldSettings, { backup: false }); store.write('presets.json', oldPresets, { backup: false }); throw error; }
+    return { settings, presets };
+  });
+  ipcMain.handle('preset:list', () => json('presets.json', []).filter(item => item && item.id));
+  ipcMain.handle('preset:save', (_event, preset) => { const presets = json('presets.json', []).filter(item => item.id !== preset.id); presets.push(preset); write('presets.json', presets); });
+  ipcMain.handle('preset:delete', (_event, id) => { const presets = json('presets.json', []).filter(item => item.id !== id); write('presets.json', presets); return presets; });
+  ipcMain.handle('preset:export', async (_event, preset) => { const exported = preparePresetExport(preset); const result = await dialog.showSaveDialog(win, { defaultPath: exported.filename, filters:[{name:'JSON',extensions:['json']}] }); if (!result.canceled && result.filePath) fs.writeFileSync(result.filePath, exported.content); return !result.canceled; });
+  ipcMain.handle('preset:import', async () => { const result = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] }); if (result.canceled || !result.filePaths[0]) return undefined; return normalizePreset(JSON.parse(fs.readFileSync(result.filePaths[0], 'utf8'))); });
+  ipcMain.handle('diagnostics:export', async (_event, payload) => { const result = await dialog.showSaveDialog(win, { defaultPath:'llamadeck-diagnostics.json', filters:[{name:'JSON',extensions:['json']}] }); if (!result.canceled && result.filePath) fs.writeFileSync(result.filePath, JSON.stringify(payload,null,2)); return !result.canceled; });
+  ipcMain.handle('engine:import', (_event, directory) => engineRecord(directory));
+  ipcMain.handle('engine:options', async (_event, engine, force) => { const inspection = await inspectAsync(engine?.path); if (!inspection.valid) throw Error(inspection.message); return helpOptions(inspection.executablePath, force === true); });
+  ipcMain.handle('models:scan', (_event, input) => scanInWorker('models', input.directories, input.favorites, input.recentModels));
+  ipcMain.handle('models:assets', (_event, directories) => scanInWorker('assets', directories));
+  ipcMain.handle('models:check', (_event, file) => workerRequest('model-scan-worker.cjs', { mode: 'check', file }));
+  ipcMain.handle('server:state', () => server);
+  ipcMain.handle('server:open-webui', async () => { if (server.status !== 'ready' || !server.endpoint) throw Error('The llama.cpp service is not ready.'); const endpoint = new URL(server.endpoint); const target = `http://127.0.0.1:${endpoint.port || '80'}/`; await shell.openExternal(target); return target; });
+  ipcMain.handle('app:open-release-page', async () => { const target = 'https://github.com/ggml-org/llama.cpp/releases'; await shell.openExternal(target); return target; });
+  ipcMain.handle('server:validate', async (_event, input) => (await validateLaunch(input)).checks);
+  ipcMain.handle('server:stats', () => serverStats());
+  ipcMain.handle('logs:open', async () => { const directory = path.join(ensure(), 'logs'); fs.mkdirSync(directory, { recursive: true }); return shell.openPath(directory); });
+  ipcMain.handle('logs:clear', () => logBuffer.clear());
+  ipcMain.handle('server:start', (_event, input) => controller.start(input));
+  ipcMain.handle('server:stop', () => controller.stop());
+  ipcMain.handle('diagnostics:run', async () => {
+    const diagnostics = []; try { ensure(); diagnostics.push({ name: 'Portable data directory', level: 'ok', detail: root() }); } catch (error) { diagnostics.push({ name: 'Portable data directory', level: 'error', detail: String(error), advice: 'Move the application to a writable folder.' }); }
+    try { const gpu = (await execute('nvidia-smi', ['--query-gpu=name,memory.total,driver_version', '--format=csv,noheader'], 3000)).trim(); diagnostics.push({ name: 'NVIDIA CUDA GPU', level: 'ok', detail: gpu }); } catch { diagnostics.push({ name: 'NVIDIA CUDA GPU', level: 'warning', detail: 'nvidia-smi is not available.', advice: 'CPU builds remain usable; install/update an NVIDIA driver for CUDA builds.' }); }
+    const free = await isPortFree(8080); diagnostics.push({ name: 'Default port 8080', level: free ? 'ok' : 'warning', detail: free ? 'Available' : 'Already in use' }); return diagnostics;
+  });
+}
+if (!smokeTest && !app.requestSingleInstanceLock()) app.quit();
+else app.whenReady().then(async () => {
+  ensure();
+  if (smokeTest && process.argv.includes('--engine')) {
+    const engine = await engineRecord(process.argv[process.argv.indexOf('--engine') + 1]);
+    if (!engine.valid) throw Error(engine.message);
+    write('settings.json', { engines: [engine] });
+    write('presets.json', [{ id: 'smoke', name: 'Smoke', engineId: engine.id }]);
+  }
+  registerIpc(); createWindow();
+}).catch(error => { dialog.showErrorBox('应用启动失败', error.message); app.exit(1); });
+app.on('second-instance', () => { if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+const quitGuard = createQuitGuard({
+  isDirty: () => !smokeTest && hasUnsavedChanges,
+  confirm: async () => (await dialog.showMessageBox(win, { type: 'question', title: '未保存修改', message: '配置或参数汇总有未保存、未应用的修改。', detail: '退出会丢弃这些修改；正在运行的服务会在确认后停止。', buttons: ['返回编辑', '退出并放弃修改'], defaultId: 0, cancelId: 0, noLink: true })).response === 1,
+  stop: () => controller.stop(), flush: () => logBuffer.flush(), quit: () => app.quit(),
+  onError: error => dialog.showErrorBox('退出失败', error.message),
+});
+app.on('before-quit', event => {
+  if (quitGuard.approved) return;
+  event.preventDefault();
+  void quitGuard.request();
+});
+app.on('window-all-closed', () => app.quit());

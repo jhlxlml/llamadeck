@@ -1,0 +1,10 @@
+const { spawn } = require('child_process');
+const path = require('path');
+const executable = process.argv.includes('--vendor') ? path.resolve(__dirname, '..', require('../package.json').build.electronDist, 'electron.exe') : require('electron');
+const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; delete env.VITE_DEV_SERVER_URL;
+const engineIndex = process.argv.indexOf('--engine');
+const engineArgs = engineIndex < 0 ? [] : ['--engine', process.argv[engineIndex + 1]];
+const child = spawn(executable, ['.', '--smoke-test', '--disable-gpu', '--in-process-gpu', ...engineArgs], { cwd: path.resolve(__dirname, '..'), env, windowsHide: true, stdio: 'inherit' });
+const timer = setTimeout(() => { child.kill(); process.exitCode = 1; }, 20000);
+child.on('error', error => { clearTimeout(timer); console.error(error); process.exitCode = 1; });
+child.on('exit', code => { clearTimeout(timer); process.exitCode = code === 0 ? 0 : 1; });

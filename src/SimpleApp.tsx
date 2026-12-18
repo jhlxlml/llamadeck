@@ -1,0 +1,182 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import LaunchView, { PreflightSummary } from './LaunchView';
+import ModelsView from './ModelsView';
+import ServerView from './ServerView';
+import SettingsView from './SettingsView';
+import { normalizeOfficialArgs } from './command-model';
+import { diagnoseFailure } from './startup-diagnostics';
+import type { Asset, Engine, Model, Preset, PreflightCheck, ServerState, Settings, ThemeColor } from './types';
+import UiIcon from './UiIcon';
+import { runtimeLogs } from './runtime-log-store';
+import { commandDrafts } from './command-drafts';
+import { serviceStatus } from './runtime-status';
+import { officialViews } from './official-view-state';
+
+const emptyPreset: Preset = { id: 'default', name: '默认配置', engineId: '', modelPath: '', loraPaths: [], host: '127.0.0.1', port: 8080, apiKey: '', contextSize: 4096, gpuLayers: -1, parallel: 1, temperature: .8, extraArgs: '', officialArgs: { '--parallel': { enabled: false, value: '1' }, '--temp': { enabled: false, value: '0.8' } } };
+type Page = 'launch' | 'models' | 'server' | 'settings';
+const navItems: [Page, string][] = [['launch', '启动'], ['models', '模型'], ['server', '控制台'], ['settings', '设置']];
+
+function NavIcon({ page }: { page: Page }) {
+  const common = { className: 's-nav-icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true, focusable: false };
+  if (page === 'launch') return <svg {...common}><path d="m5 4 14 8-14 8V4Z" /></svg>;
+  if (page === 'models') return <svg {...common}><path d="m12 3 8 4.2v9.6L12 21l-8-4.2V7.2L12 3Z" /><path d="m4.2 7.4 7.8 4.1 7.8-4.1M12 11.5V21" /></svg>;
+  if (page === 'server') return <svg {...common}><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="m7 9 2.5 2L7 13m5 0h4" /></svg>;
+  return <svg {...common}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.8 1.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5v.1h-2.5v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1-1.8-1.8.1-.1A1.7 1.7 0 0 0 8 15a1.7 1.7 0 0 0-1.5-1H6v-2.5h.1A1.7 1.7 0 0 0 7.6 10a1.7 1.7 0 0 0-.3-1.9l-.1-.1L9 6.2l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.5V5h2.5v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1 1.8 1.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1h.1V14h-.1a1.7 1.7 0 0 0-1.5 1Z" /></svg>;
+}
+
+function normalizePreset(value: Preset): Preset {
+  const next = { ...emptyPreset, ...value, loraPaths: Array.isArray(value.loraPaths) ? value.loraPaths : [], officialArgs: normalizeOfficialArgs(value.officialArgs || {}) };
+  for (const [flag, field] of [['--ctx-size', 'contextSize'], ['--gpu-layers', 'gpuLayers'], ['--parallel', 'parallel'], ['--temp', 'temperature']] as const) if (next.officialArgs[flag]) next.officialArgs[flag].value = String(next[field]);
+  return next;
+}
+
+export default function SimpleApp() {
+  const [page, setPage] = useState<Page>('launch');
+  const [settings, setSettings] = useState<Settings>({ language: 'zh-CN', modelDirectories: [], engines: [], favorites: [] });
+  const [models, setModels] = useState<Model[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [preset, setPreset] = useState<Preset>(emptyPreset);
+  const commandPending = useSyncExternalStore(commandDrafts.subscribe, () => commandDrafts.pending(preset.id));
+  const anyCommandPending = useSyncExternalStore(commandDrafts.subscribe, commandDrafts.hasPending);
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [state, setState] = useState<ServerState>({ status: 'stopped' });
+
+  const [notice, setNotice] = useState('');
+  const [query, setQuery] = useState('');
+  const [preflight, setPreflight] = useState<PreflightCheck[]>([]);
+  const [preflightLoading, setPreflightLoading] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => localStorage.getItem('llamadesk-theme') === 'dark' ? 'dark' : 'light');
+  const [themeColor, setThemeColor] = useState<ThemeColor>(() => (localStorage.getItem('llamadesk-theme-color') as ThemeColor) || 'violet');
+  const scanToken = useRef(0);
+  const contentRef = useRef<HTMLElement>(null);
+  const startLock = useRef(false);
+  const engines = settings.engines || [];
+  const running = state.status === 'ready' || state.status === 'starting' || Boolean(state.pid);
+  const { className: statusClass, label: statusLabel } = serviceStatus(state);
+  const primaryModels = useMemo(() => models.filter((model) => (model.kind || 'model') === 'model'), [models]);
+  const draftModels = useMemo(() => models.filter((model) => model.kind === 'draft'), [models]);
+  const localEndpoint = (state.endpoint || `http://${preset.host}:${preset.port}`).replace('0.0.0.0', '127.0.0.1').replace(/\/$/, '');
+  const apiEndpoint = `${localEndpoint}/v1`;
+  // Official parameter toggles are local command state; they do not require a
+  // synchronous engine/port/resource probe on every click.
+  const preflightKey = JSON.stringify(preset);
+
+  useEffect(() => { contentRef.current?.scrollTo({ top: 0, left: 0 }); }, [page]);
+
+  useEffect(() => {
+    let active = true;
+    if (state.status === 'ready' || state.status === 'starting') {
+      setPreflightLoading(false);
+      return () => { active = false; };
+    }
+    setPreflightLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const engine = engines.find((item) => item.id === preset.engineId);
+        const checks = await window.llama.validateServer({ preset, engine });
+        if (active) setPreflight(checks);
+      } catch {
+        if (active) setPreflight([{ name: '启动检查', ok: false, detail: '检查服务状态失败', advice: '确认应用仍在正常运行后重试。' }]);
+      } finally { if (active) setPreflightLoading(false); }
+    }, 400);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [preflightKey, engines, state.status]);
+
+  const saveSettings = async (next: Settings) => { await window.llama.saveSettings(next); setSettings(next); };
+  const scan = async (directories = settings.modelDirectories, favorites = settings.favorites, recentModels = settings.recentModels || []) => { const token = ++scanToken.current; setModelsLoading(true); try { const [nextModels, nextAssets] = await Promise.all([window.llama.scanModels({ directories, favorites, recentModels }), window.llama.scanAssets(directories)]); if (token !== scanToken.current) return; setModels(nextModels); setAssets(nextAssets); } catch (error) { if (token === scanToken.current) setNotice(`扫描失败：${String(error)}`); } finally { if (token === scanToken.current) setModelsLoading(false); } };
+  const clearModelScan = () => { scanToken.current++; setModelsLoading(false); setModels([]); setAssets([]); };
+
+  useEffect(() => {
+    let active = true;
+    const failure = (error: unknown) => { if (active) setNotice(String(error)); };
+    window.llama.loadSettings().then(async (value) => { if (!active) return; setSettings(value); if (value.themeColor) setThemeColor(value.themeColor); if (value.modelDirectories.length) await scan(value.modelDirectories, value.favorites, value.recentModels || []); }).catch(failure);
+    window.llama.listPresets().then((items) => { if (!active) return; const next = items.map(normalizePreset); setPresets(next); if (next[0]) setPreset(next[0]); }).catch(failure);
+    const unsubscribeState = window.llama.onState((next) => { if (active) setState(next.status === 'failed' ? { ...next, diagnostic: next.diagnostic || diagnoseFailure(next.message || '服务启动失败') } : next); });
+    const unsubscribeLog = window.llama.onLog(runtimeLogs.append);
+    window.llama.serverState().then((value) => { if (active) setState(value); }).catch(failure);
+    const unhandled = (event: PromiseRejectionEvent) => { event.preventDefault(); failure(event.reason); };
+    window.addEventListener('unhandledrejection', unhandled);
+    return () => { active = false; scanToken.current++; if (typeof unsubscribeState === 'function') unsubscribeState(); if (typeof unsubscribeLog === 'function') unsubscribeLog(); window.removeEventListener('unhandledrejection', unhandled); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const addEngine = async () => { const directory = await window.llama.pickFolder(); if (!directory) return; const engine = await window.llama.importEngine(directory); if (!engine.valid) { setNotice(engine.message); return; } await saveSettings({ ...settings, engines: [...engines.filter((item) => item.path !== engine.path), engine] }); setPreset((current) => ({ ...current, engineId: engine.id })); };
+  const removeEngine = async (engine: Engine) => { await saveSettings({ ...settings, engines: engines.filter((item) => item.id !== engine.id) }); if (preset.engineId === engine.id) setPreset((current) => ({ ...current, engineId: '' })); };
+  const clearEngine = () => { if (!preset.engineId) return; setPreset((current) => ({ ...current, engineId: '' })); setNotice('已取消当前引擎选择。引擎记录仍保留在设置中。'); };
+  const addModels = async () => { const directory = await window.llama.pickFolder(); if (!directory) return; const directories = settings.modelDirectories.includes(directory) ? settings.modelDirectories : [...settings.modelDirectories, directory]; await saveSettings({ ...settings, modelDirectories: directories }); await scan(directories); };
+  const pathInDirectory = (file: string | undefined, directory: string) => { if (!file) return false; const normalizedFile = file.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase(); const normalizedDirectory = directory.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase(); return normalizedFile === normalizedDirectory || normalizedFile.startsWith(`${normalizedDirectory}/`); };
+  const removeModels = async (directory: string) => {
+    const directories = settings.modelDirectories.filter((item) => item !== directory);
+    const retained = (file: string | undefined) => Boolean(file && directories.some(item => pathInDirectory(file, item)));
+    await saveSettings({ ...settings, modelDirectories: directories });
+    // Invalidate old scans and selections before waiting for filesystem work.
+    clearModelScan();
+    setPreset(current => ({ ...current, modelPath: retained(current.modelPath) ? current.modelPath : '', draftModelPath: retained(current.draftModelPath) ? current.draftModelPath : undefined, mmprojPath: retained(current.mmprojPath) ? current.mmprojPath : undefined, loraPaths: (current.loraPaths || []).filter(retained) }));
+    setNotice('已移除模型目录；不再属于已添加目录的模型选择已清除，源文件未删除。');
+    if (directories.length) await scan(directories);
+  };
+  const start = async () => {
+    if (commandDrafts.pending(preset.id)) { setNotice('参数汇总有未应用修改，请先点击“识别并应用”。'); return; }
+    if (startLock.current) return;
+    startLock.current = true;
+    try {
+      const engine = engines.find(item => item.id === preset.engineId);
+      setNotice('');
+      const next = await window.llama.startServer({ engine, preset: normalizePreset(preset) });
+      setState(next); if (next.status === 'failed') setNotice(next.message || '启动失败');
+    } catch (error) { const message = String(error); setNotice(message); }
+    finally { startLock.current = false; }
+  };
+  const stop = async () => { try { await window.llama.stopServer(); return true; } catch (error) { setNotice(String(error)); return false; } };
+  const restart = async () => { if (running && !(await stop())) return; await start(); };
+  const openWebUI = async () => { try { await window.llama.openWebUI(); } catch (error) { setNotice(`无法打开 WebUI：${String(error)}`); } };
+  const openReleasePage = async () => { const url = 'https://github.com/ggml-org/llama.cpp/releases'; try { if (typeof window.llama.openReleasePage === 'function') { await window.llama.openReleasePage(); return; } window.open(url, '_blank', 'noopener,noreferrer'); } catch (error) { setNotice(`无法打开官方发布页：${String(error)}`); } };
+  const openLogs = async () => { const error = await window.llama.openLogs(); if (error) setNotice(error); };
+  const clearDiskLogs = async () => { if (!window.confirm('确定清理磁盘中的运行日志吗？当前服务日志也会停止写入旧文件。')) return; await window.llama.clearLogs(); runtimeLogs.clear(); setNotice('磁盘日志已清理。'); };
+  const copyText = async (text: string, label: string) => { try { await navigator.clipboard.writeText(text); setNotice(`${label}已复制。`); } catch { setNotice('复制失败，请检查系统剪贴板权限。'); } };
+
+  const savePreset = async () => { if (commandDrafts.pending(preset.id)) { setNotice('参数汇总有未应用修改，请先点击“识别并应用”后再保存。'); return; } const modelName = models.find((item) => item.path === preset.modelPath)?.name.replace(/\.gguf$/i, ''); const automatic = ['默认配置', '新配置', 'Default server'].includes(preset.name); const next = { ...preset, officialArgs: normalizeOfficialArgs(preset.officialArgs), name: automatic && modelName ? modelName : preset.name || modelName || '未命名配置' }; await window.llama.savePreset(next); setPreset(next); setPresets((items) => [...items.filter((item) => item.id !== next.id), next]); setNotice(`已保存配置：${next.name}`); };
+  useEffect(() => { const onShortcut = (event: KeyboardEvent) => { if (!(event.ctrlKey || event.metaKey)) return; if (event.key === 'Enter' && page === 'launch') { event.preventDefault(); if (!running) void start(); } if (event.key.toLowerCase() === 's' && page === 'launch') { event.preventDefault(); void savePreset(); } }; window.addEventListener('keydown', onShortcut); return () => window.removeEventListener('keydown', onShortcut); });
+  const createPreset = () => setPreset({ ...emptyPreset, id: crypto.randomUUID(), name: '新配置', engineId: preset.engineId });
+  const deletePreset = async (item: Preset) => { if (!window.confirm(`删除配置“${item.name}”？`)) return; const remaining = (await window.llama.deletePreset(item.id)).map(normalizePreset); commandDrafts.clear(item.id); officialViews.clear(item.id); setPresets(remaining); if (item.id === preset.id) setPreset(remaining[0] || { ...emptyPreset, id: crypto.randomUUID(), name: '新配置' }); };
+  const useModelAsset = async (model: Model) => { const kind = model.kind || 'model'; if (kind === 'mmproj') setPreset({ ...preset, mmprojPath: model.path }); else if (kind === 'draft') setPreset({ ...preset, draftModelPath: model.path, speculativeType: preset.speculativeType || 'draft-simple' }); else if (kind === 'lora') setPreset({ ...preset, loraPaths: [model.path] }); else setPreset({ ...preset, modelPath: model.path }); const recentModels = [model.path, ...(settings.recentModels || []).filter((path) => path !== model.path)].slice(0, 12); await saveSettings({ ...settings, recentModels }); setModels((items) => items.map((item) => item.path === model.path ? { ...item, lastUsed: Date.now() } : item)); setPage('launch'); };
+  const toggleFavorite = async (model: Model) => { const favorites = settings.favorites.includes(model.path) ? settings.favorites.filter((path) => path !== model.path) : [...settings.favorites, model.path]; await saveSettings({ ...settings, favorites }); await scan(settings.modelDirectories, favorites); };
+  const checkModel = async (model: Model) => window.llama.checkModel(model.path);
+
+  const changeThemeColor = async (color: ThemeColor) => { setThemeColor(color); localStorage.setItem('llamadesk-theme-color', color); await saveSettings({ ...settings, themeColor: color }); };
+  const toggleTheme = () => { const next = theme === 'light' ? 'dark' : 'light'; setTheme(next); localStorage.setItem('llamadesk-theme', next); };
+  const exportSettings = async () => { const ok = await window.llama.exportSettings(); if (ok) setNotice('设置已导出。'); };
+  const importSettings = async () => { const imported = await window.llama.importSettings(); if (!imported) return; setSettings(imported); setThemeColor(imported.themeColor || 'violet'); if (imported.modelDirectories.length) await scan(imported.modelDirectories, imported.favorites, imported.recentModels || []); else clearModelScan(); setNotice('设置已导入，模型和引擎路径将按当前电脑实际情况重新验证。'); };
+  const exportWorkspace = async () => { const ok = await window.llama.exportWorkspace(); if (ok) setNotice('工作区已导出（包含设置和全部预设）。'); };
+  const importWorkspace = async () => { const bundle = await window.llama.importWorkspace(); if (!bundle) return; const nextPresets = bundle.presets.map(normalizePreset); setSettings(bundle.settings); setPresets(nextPresets); setPreset(nextPresets[0] || { ...emptyPreset, id: crypto.randomUUID(), name: '新配置' }); setThemeColor(bundle.settings.themeColor || 'violet'); if (bundle.settings.modelDirectories.length) await scan(bundle.settings.modelDirectories, bundle.settings.favorites, bundle.settings.recentModels || []); else clearModelScan(); setNotice(`工作区已导入，恢复 ${nextPresets.length} 个预设。`); };
+  const presetDirty = !presets.some((item) => item.id === preset.id && JSON.stringify(normalizePreset(item)) === JSON.stringify(normalizePreset(preset)));
+  const meaningfulChanges = presetDirty && Boolean(presets.some(item => item.id === preset.id) || preset.engineId || preset.modelPath || preset.extraArgs || Object.values(preset.officialArgs).some(item => item.enabled));
+  useEffect(() => { if (typeof window.llama.setUnsavedChanges === 'function') window.llama.setUnsavedChanges(meaningfulChanges || anyCommandPending); }, [meaningfulChanges, anyCommandPending]);
+  const selectPreset = (item: Preset) => { if (item.id === preset.id) return; if ((meaningfulChanges || commandPending) && !window.confirm('当前配置有未保存或未应用修改，确定切换吗？未应用的命令草稿会保留。')) return; setPreset(normalizePreset(item)); };
+  const newPreset = () => { if ((meaningfulChanges || commandPending) && !window.confirm('当前配置有未保存或未应用修改，确定新建配置吗？未应用的命令草稿会保留。')) return; createPreset(); };
+  const exportPreset = async () => {
+    if (commandDrafts.pending(preset.id)) { setNotice('请先识别并应用参数汇总的修改，再导出配置。'); return; }
+    if (preset.apiKey && !window.confirm('导出的配置包含 API Key，请妥善保管且不要公开分享。是否继续？')) return;
+    try { if (await window.llama.exportPreset(normalizePreset(preset))) setNotice('当前配置已导出。'); } catch (error) { setNotice(`导出失败：${String(error)}`); }
+  };
+  const importPreset = async () => {
+    if ((meaningfulChanges || commandPending) && !window.confirm('导入会切换到新配置，未保存的表单修改将被放弃；命令草稿会保留。是否继续？')) return;
+    try {
+      const imported = await window.llama.importPreset(); if (!imported) return;
+      const next = normalizePreset({ ...imported, id: crypto.randomUUID(), engineId: engines.some(item => item.id === imported.engineId) ? imported.engineId : '' });
+      await window.llama.savePreset(next); setPresets(items => [...items, next]); setPreset(next);
+      setNotice(`已导入为新配置：${next.name}。请确认本机引擎与模型路径。`);
+    } catch (error) { setNotice(`导入失败：${String(error)}`); }
+  };
+  return <main className={`simple-app ${theme} theme-${themeColor}`}>
+    <aside className="s-sidebar"><div className="s-logo"><div className="s-brand">LLAMA<span>DECK</span></div><button className="s-theme-toggle" title={theme === 'light' ? '切换深色模式' : '切换浅色模式'} aria-label={theme === 'light' ? '切换深色模式' : '切换浅色模式'} onClick={toggleTheme}><UiIcon name={theme === 'light' ? 'moon' : 'sun'} size={17} /></button></div><nav>{navItems.map(([id, label]) => <button key={id} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined} aria-label={label} title={label} onClick={() => setPage(id)}><NavIcon page={id} /><span>{label}</span></button>)}</nav><button className={`s-state ${statusClass}`} aria-label={`服务状态：${statusLabel}`} title={statusLabel} onClick={() => setPage('server')}><i />{statusLabel}</button></aside>
+    <section className="s-main" ref={contentRef}><header className="s-header"><div><h1>{page === 'launch' ? '启动服务' : page === 'models' ? '模型库' : page === 'server' ? '服务控制台' : '设置'}</h1><p>{page === 'launch' ? '选择模型并启动本地 API' : page === 'models' ? '管理本地 GGUF 模型' : page === 'server' ? '查看状态和运行日志' : '管理目录与外观'}</p></div><div className="s-header-actions"><button className={`s-status-pill ${statusClass}`} onClick={() => setPage('server')} title="查看服务控制台"><i /><span>{statusLabel}</span></button>{state.status === 'ready' && <button className="s-webui" onClick={openWebUI}>打开 WebUI ↗</button>}{page === 'launch' && <><PreflightSummary checks={preflight} loading={preflightLoading} /><button className={running ? 'danger' : 'primary'} disabled={state.phase === 'stopping'} onClick={running ? stop : start}>{state.phase === 'stopping' ? '停止中…' : state.status === 'starting' ? '取消启动' : running ? '停止服务' : '启动服务'}</button></>}</div></header>
+      {notice && <div className="s-notice" role="status"><UiIcon name="info" size={18} /><span className="s-notice-message">{notice}</span><button className="s-close" aria-label="关闭提示" title="关闭提示" onClick={() => setNotice('')}><UiIcon name="close" size={16} /></button></div>}
+      {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDelete={deletePreset} onSave={savePreset} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} />}
+      {page === 'models' && <ModelsView models={models} loading={modelsLoading} query={query} directories={settings.modelDirectories} onQuery={setQuery} onAddDirectory={addModels} onScan={() => scan()} onRemoveDirectory={removeModels} onUse={useModelAsset} onToggleFavorite={toggleFavorite} onCheck={checkModel} />}
+      {page === 'server' && <ServerView state={state} preset={state.preset || preset} models={models} apiEndpoint={apiEndpoint} onStart={start} onStop={stop} onRestart={restart} onOpenWebUI={openWebUI} onCopy={copyText} onClearLogs={runtimeLogs.clear} onOpenLogs={openLogs} onClearDiskLogs={clearDiskLogs} />}
+      {page === 'settings' && <div className="s-settings-page"><SettingsView settings={settings} engines={engines} theme={theme} themeColor={themeColor} onThemeToggle={toggleTheme} onThemeColor={changeThemeColor} onAddEngine={addEngine} onRemoveEngine={removeEngine} onAddModels={addModels} onRemoveModels={removeModels} onExportSettings={exportSettings} onImportSettings={importSettings} onExportWorkspace={exportWorkspace} onImportWorkspace={importWorkspace} onOpenReleasePage={openReleasePage} /><section className="s-card s-settings-actions"><h2 className="s-section-title"><UiIcon name="wrench" />配置维护</h2><p>保存配置会自动生成 settings.json.backup。</p><div className="s-settings-buttons"><button onClick={async () => { try { const restored = await window.llama.restoreSettings(); clearModelScan(); setSettings(restored); setThemeColor(restored.themeColor || 'violet'); if (restored.modelDirectories.length) await scan(restored.modelDirectories, restored.favorites, restored.recentModels || []); setNotice('已恢复最近一次配置备份。'); } catch (error) { setNotice(String(error)); } }}>恢复最近备份</button><button className="danger" onClick={async () => { if (!window.confirm('恢复默认设置？引擎和模型目录将被清空。')) return; const reset = await window.llama.resetSettings(); setSettings(reset); setThemeColor('violet'); setPreset(emptyPreset); clearModelScan(); setNotice('已恢复默认设置。'); }}>恢复默认设置</button></div></section></div>}
+    </section>
+  </main>;
+}
