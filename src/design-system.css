@@ -523,6 +523,10 @@
 .s-chat-metrics { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--muted); padding-top: 6px; border-top: 1px dashed var(--line); font-family: "Cascadia Mono", Consolas, monospace; }
 .s-chat-composer { display: flex; gap: 10px; align-items: flex-end; padding-top: 10px; border-top: 1px solid var(--line); }
 .s-chat-composer textarea { flex: 1; min-height: 54px; resize: vertical; }
+.s-device-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.s-device-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-muted); font-size: 12px; cursor: pointer; }
+.s-device-item input { width: 15px; min-height: 15px; height: 15px; margin: 0; }
+.s-device-item small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
   .simple-app *, .simple-app *::after { animation: none; transition: none; }

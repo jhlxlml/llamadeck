@@ -220,6 +220,21 @@ function registerIpc() {
     if (!inspection.valid) throw Error(inspection.message);
     return helpOptions(inspection.executablePath, force === true);
   });
+  ipcMain.handle('engine:devices', async (_event, engine) => {
+    const settings = json('settings.json', { engines: [] });
+    const enginePath = typeof engine?.path === 'string' ? engine.path : '';
+    const isRegistered = settings.engines.some(item => item.id === engine?.id && path.resolve(item.path).toLowerCase() === path.resolve(enginePath).toLowerCase());
+    if (!enginePath || !isRegistered) throw Error('引擎尚未注册或已被移除，请在设置中重新添加。');
+    const inspection = await inspectAsync(enginePath);
+    if (!inspection.valid) throw Error(inspection.message);
+    const output = await execute(inspection.executablePath, ['--list-devices'], 6000);
+    const devices = [];
+    for (const line of output.split(/\r?\n/)) {
+      const match = line.match(/^\s*([A-Za-z][A-Za-z0-9_.-]*\d+|none)\s*:\s*(.+)$/);
+      if (match) devices.push({ id: match[1].trim(), label: match[2].trim() });
+    }
+    return devices;
+  });
   ipcMain.handle('models:scan-all', (_event, input) => scanInWorker('all', input?.directories, input?.favorites, input?.recentModels));
   ipcMain.handle('models:scan', (_event, input) => scanInWorker('models', input.directories, input.favorites, input.recentModels));
   ipcMain.handle('models:assets', (_event, directories) => scanInWorker('assets', directories));

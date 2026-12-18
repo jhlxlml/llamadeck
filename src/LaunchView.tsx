@@ -53,6 +53,49 @@ export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]
 
 export default function LaunchView({ preset, presets, dirty, engines, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onClearEngine, onImport, onExport }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void }) {
   const field = (label: string, child: React.ReactNode) => <label className="s-field"><span>{label}</span>{child}</label>;
+  const selectedEngine = engines.find((engine) => engine.id === preset.engineId);
+  const [devices, setDevices] = useState<{ id: string; label: string }[]>([]);
+  const [devicesLoading, setDevicesLoading] = useState(false);
+  const [devicesError, setDevicesError] = useState('');
+
+  useEffect(() => {
+    setDevices([]);
+    setDevicesError('');
+  }, [preset.engineId]);
+
+  const detectDevices = async () => {
+    if (!selectedEngine || typeof window.llama?.engineDevices !== 'function') return;
+    setDevicesLoading(true);
+    setDevicesError('');
+    try {
+      const found = await window.llama.engineDevices(selectedEngine);
+      setDevices(found);
+      if (!found.length) setDevicesError('当前引擎未报告可用计算设备（可能为纯 CPU 构建或旧版本）。');
+    } catch (error) {
+      setDevicesError(String(error));
+    } finally {
+      setDevicesLoading(false);
+    }
+  };
+
+  const selectedDevices = (preset.officialArgs['--device']?.enabled ? preset.officialArgs['--device'].value : '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  const toggleDevice = (deviceId: string) => {
+    const nextList = selectedDevices.includes(deviceId)
+      ? selectedDevices.filter((item) => item !== deviceId)
+      : [...selectedDevices, deviceId];
+    onChange({
+      ...preset,
+      officialArgs: {
+        ...preset.officialArgs,
+        '--device': { enabled: nextList.length > 0, value: nextList.join(','), takesValue: true },
+      },
+    });
+  };
+
   const selectedModel = primaryModels.find((model) => model.path === preset.modelPath);
   const suggestedMmproj = (() => {
     if (!selectedModel || preset.mmprojPath) return undefined;
@@ -201,6 +244,30 @@ export default function LaunchView({ preset, presets, dirty, engines, primaryMod
           {field('Draft / Speculative 模型', <select value={preset.draftModelPath || ''} onChange={(event) => onChange({ ...preset, draftModelPath: event.target.value, speculativeType: event.target.value ? (preset.speculativeType || 'draft-simple') : 'none' })}><option value="">不使用</option>{draftModels.map((model) => <option key={model.path} value={model.path}>{model.name}</option>)}</select>)}
           {preset.draftModelPath && field('Draft 类型', <select value={preset.speculativeType || 'draft-simple'} onChange={(event) => onChange({ ...preset, speculativeType: event.target.value as Preset['speculativeType'] })}><option value="draft-simple">Draft simple</option><option value="draft-eagle3">Eagle3</option><option value="draft-mtp">MTP</option><option value="draft-dflash">DFlash</option><option value="draft-dspark">DSpark</option></select>)}
           {field('附加参数', <textarea value={preset.extraArgs} onChange={(event) => onChange({ ...preset, extraArgs: event.target.value })} />)}
+          <div className="s-field">
+            <div className="s-gpu-header">
+              <span>计算设备（--device）</span>
+              <button type="button" disabled={!selectedEngine || devicesLoading} onClick={() => void detectDevices()}>
+                {devicesLoading ? '检测中…' : '检测可用 GPU'}
+              </button>
+            </div>
+            {devicesError && <small className="s-command-error">{devicesError}</small>}
+            {devices.length > 0 && (
+              <div className="s-device-list">
+                {devices.map((dev) => (
+                  <label key={dev.id} className="s-device-item">
+                    <input
+                      type="checkbox"
+                      checked={selectedDevices.includes(dev.id)}
+                      onChange={() => toggleDevice(dev.id)}
+                    />
+                    <strong>{dev.id}</strong>
+                    <small title={dev.label}>{dev.label}</small>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
         </details>
         <button className={`s-save-preset ${dirty ? 'primary' : ''}`} onClick={onSave}><UiIcon name="save" size={16} />{dirty ? '保存修改' : '保存当前配置'}</button>
       </section>
