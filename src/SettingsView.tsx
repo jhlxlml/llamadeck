@@ -1,4 +1,5 @@
-import type { Engine, Settings, ThemeColor } from './types';
+import { useState } from 'react';
+import type { Diagnostic, Engine, Settings, ThemeColor } from './types';
 import UiIcon from './UiIcon';
 
 const colors: { id: ThemeColor; label: string; color: string; soft: string }[] = [
@@ -12,6 +13,24 @@ const colors: { id: ThemeColor; label: string; color: string; soft: string }[] =
 type SettingsViewProps = { settings: Settings; engines: Engine[]; theme: 'light' | 'dark'; themeColor: ThemeColor; onThemeToggle: () => void; onThemeColor: (color: ThemeColor) => void; onToggleMinimizeToTray: (enabled: boolean) => void; onAddEngine: () => void; onRemoveEngine: (engine: Engine) => void; onAddModels: () => void; onRemoveModels: (directory: string) => void; onExportSettings: () => void; onImportSettings: () => void; onExportWorkspace: () => void; onImportWorkspace: () => void; onOpenReleasePage: () => void };
 
 export default function SettingsView({ settings, engines, theme, themeColor, onThemeToggle, onThemeColor, onToggleMinimizeToTray, onAddEngine, onRemoveEngine, onAddModels, onRemoveModels, onExportSettings, onImportSettings, onExportWorkspace, onImportWorkspace, onOpenReleasePage }: SettingsViewProps) {
+  const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
+  const [diagLoading, setDiagLoading] = useState(false);
+
+  const runDiagnostics = async () => {
+    if (typeof window.llama?.runDiagnostics !== 'function') return;
+    setDiagLoading(true);
+    try {
+      setDiagnostics(await window.llama.runDiagnostics());
+    } finally {
+      setDiagLoading(false);
+    }
+  };
+
+  const exportDiagnostics = async () => {
+    if (!diagnostics.length || typeof window.llama?.exportDiagnostics !== 'function') return;
+    await window.llama.exportDiagnostics(diagnostics);
+  };
+
   return <div className="s-settings">
     <section className="s-card s-theme-card">
       <div className="s-theme-heading"><div><h2 className="s-section-title"><UiIcon name="palette" />主题颜色</h2><p>选择界面强调色，浅色和深色模式都会同步适配。</p></div></div>
@@ -39,5 +58,30 @@ export default function SettingsView({ settings, engines, theme, themeColor, onT
       <div className="s-directory-list">{settings.modelDirectories.map((directory) => <div className="s-row" key={directory}><span><b title={directory}>{directory.split(/[\\/]/).filter(Boolean).pop() || directory}</b><small title={directory}>{directory}</small></span><button onClick={() => onRemoveModels(directory)}>移除</button></div>)}{!settings.modelDirectories.length && <p className="s-directory-empty">尚未添加模型目录，源文件保持原位，不会复制。</p>}</div>
     </section>
     <section className="s-card s-settings-actions"><h2 className="s-section-title"><UiIcon name="transfer" />配置迁移</h2><p>导出设置只包含目录和外观；导出工作区会同时包含全部预设。</p><div className="s-settings-buttons"><button onClick={onExportSettings}>导出设置</button><button onClick={onImportSettings}>导入设置</button><button onClick={onExportWorkspace}>导出工作区</button><button onClick={onImportWorkspace}>导入工作区</button></div></section>
+    <section className="s-card s-settings-actions">
+      <h2 className="s-section-title"><UiIcon name="info" />环境自检</h2>
+      <p>检测便携数据目录写入权限、NVIDIA GPU 驱动与默认端口状态。</p>
+      <div className="s-settings-buttons">
+        <button type="button" disabled={diagLoading} onClick={() => void runDiagnostics()}>
+          {diagLoading ? '检测中…' : '运行环境自检'}
+        </button>
+        {diagnostics.length > 0 && (
+          <button type="button" onClick={() => void exportDiagnostics()}>
+            导出诊断报告
+          </button>
+        )}
+      </div>
+      {diagnostics.length > 0 && (
+        <div className="s-diag-list">
+          {diagnostics.map((item) => (
+            <div key={item.name} className={`s-diag-item ${item.level}`}>
+              <strong>{item.name}</strong>
+              <span>{item.detail}</span>
+              {item.advice && <small>{item.advice}</small>}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   </div>;
 }

@@ -1,7 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray } = require('electron');
 const { spawn, execFile } = require('child_process');
 const { Worker } = require('worker_threads');
-const fs = require('fs'); const path = require('path'); const net = require('net'); const crypto = require('crypto');
+const fs = require('fs'); const path = require('path'); const net = require('net'); const http = require('http'); const crypto = require('crypto');
 const { formatCommand } = require('./command-core.cjs');
 const { parseHelp } = require('./help-parser.cjs');
 const { terminateProcessTree } = require('./services/process-manager.cjs');
@@ -17,6 +17,8 @@ const os = require('os');
 let win;
 let tray;
 let server = { status: 'stopped' };
+let activeChatReq = null;
+let lastLaunchApiKey = '';
 let hasUnsavedChanges = false;
 
 const devSmokeTest = process.argv.includes('--dev-smoke-test');
@@ -147,6 +149,7 @@ const controller = new ServerController({
       if (!registered(file, latestSettings.modelDirectories)) throw Error('准备启动期间模型目录已移除，请重新选择。');
     }
     const sizeGB = fs.statSync(result.preset.modelPath).size / 1073741824;
+    lastLaunchApiKey = result.preset.apiKey || '';
     return { ...result, cwd: path.dirname(result.executable), endpoint: `http://${result.preset.host}:${result.preset.port}`, probeEndpoint: `http://127.0.0.1:${result.preset.port}`, timeoutMs: (sizeGB >= 12 ? 120 : sizeGB >= 4 ? 90 : 60) * 1000 };
   },
 });
@@ -235,7 +238,85 @@ function registerIpc() {
   ipcMain.handle('logs:open', async () => { const directory = path.join(ensure(), 'logs'); fs.mkdirSync(directory, { recursive: true }); return shell.openPath(directory); });
   ipcMain.handle('logs:clear', () => logBuffer.clear());
   ipcMain.handle('server:start', (_event, input) => controller.start(input));
-  ipcMain.handle('server:stop', () => controller.stop());
+  ipcMain.handle('server:stop', () => {
+    if (activeChatReq) { try { activeChatReq.destroy(); } catch {} activeChatReq = null; }
+    return controller.stop();
+  });
+  ipcMain.handle('server:chat-abort', () => {
+    if (activeChatReq) { try { activeChatReq.destroy(); } catch {} activeChatReq = null; }
+    return true;
+  });
+  ipcMain.handle('server:chat-start', (_event, input) => {
+    if (server.status !== 'ready' || !server.endpoint) throw Error('服务尚未就绪，请先启动模型服务。');
+    if (activeChatReq) { try { activeChatReq.destroy(); } catch {} activeChatReq = null; }
+    const requestId = String(input?.id || crypto.randomUUID());
+    const messages = Array.isArray(input?.messages) ? input.messages : [];
+    const endpoint = new URL(server.endpoint);
+    const body = JSON.stringify({
+      model: String(input?.model || 'local-model'),
+      messages,
+      stream: true,
+      ...(typeof input?.temperature === 'number' && Number.isFinite(input.temperature) ? { temperature: input.temperature } : {}),
+      ...(typeof input?.maxTokens === 'number' && input.maxTokens > 0 ? { max_tokens: input.maxTokens } : {}),
+    });
+    const sendChatEvent = payload => { if (win && !win.isDestroyed()) win.webContents.send('server:chat-event', payload); };
+    const startedAt = Date.now();
+    let firstTokenAt = 0;
+    let completionChunks = 0;
+    let buffer = '';
+    const headers = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) };
+    if (lastLaunchApiKey) headers.Authorization = `Bearer ${lastLaunchApiKey}`;
+    const req = http.request(
+      { hostname: '127.0.0.1', port: Number(endpoint.port) || 80, path: '/v1/chat/completions', method: 'POST', headers },
+      res => {
+        if (res.statusCode && res.statusCode >= 400) {
+          let errText = '';
+          res.on('data', chunk => { errText += chunk.toString('utf8'); });
+          res.on('end', () => { activeChatReq = null; sendChatEvent({ id: requestId, type: 'error', message: `HTTP ${res.statusCode}: ${errText.slice(0, 400)}` }); });
+          return;
+        }
+        res.setEncoding('utf8');
+        res.on('data', chunk => {
+          buffer += chunk;
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() || '';
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith('data:')) continue;
+            const data = line.slice(5).trim();
+            if (!data || data === '[DONE]') continue;
+            try {
+              const parsed = JSON.parse(data);
+              const delta = parsed?.choices?.[0]?.delta;
+              const content = typeof delta?.content === 'string' ? delta.content : '';
+              const reasoning = typeof delta?.reasoning_content === 'string' ? delta.reasoning_content : '';
+              if (content || reasoning) {
+                if (!firstTokenAt) firstTokenAt = Date.now();
+                completionChunks += 1;
+                sendChatEvent({ id: requestId, type: 'delta', content, reasoning });
+              }
+            } catch {}
+          }
+        });
+        res.on('end', () => {
+          activeChatReq = null;
+          const elapsedMs = Math.max(1, Date.now() - startedAt);
+          const ttftMs = firstTokenAt ? firstTokenAt - startedAt : elapsedMs;
+          const genMs = firstTokenAt ? Math.max(1, Date.now() - firstTokenAt) : elapsedMs;
+          const tps = completionChunks ? Number((completionChunks / (genMs / 1000)).toFixed(1)) : 0;
+          sendChatEvent({ id: requestId, type: 'done', ttftMs, elapsedMs, completionTokens: completionChunks, tps });
+        });
+      },
+    );
+    req.on('error', error => {
+      if (activeChatReq === req) activeChatReq = null;
+      sendChatEvent({ id: requestId, type: 'error', message: error.message });
+    });
+    activeChatReq = req;
+    req.write(body);
+    req.end();
+    return { id: requestId };
+  });
   ipcMain.handle('diagnostics:run', async () => {
     const diagnostics = []; try { ensure(); diagnostics.push({ name: 'Portable data directory', level: 'ok', detail: root() }); } catch (error) { diagnostics.push({ name: 'Portable data directory', level: 'error', detail: String(error), advice: 'Move the application to a writable folder.' }); }
     try { const gpu = (await execute('nvidia-smi', ['--query-gpu=name,memory.total,driver_version', '--format=csv,noheader'], 3000)).trim(); diagnostics.push({ name: 'NVIDIA CUDA GPU', level: 'ok', detail: gpu }); } catch { diagnostics.push({ name: 'NVIDIA CUDA GPU', level: 'warning', detail: 'nvidia-smi is not available.', advice: 'CPU builds remain usable; install/update an NVIDIA driver for CUDA builds.' }); }

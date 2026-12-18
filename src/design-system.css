@@ -491,6 +491,39 @@
 .s-tray-toggle { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .s-tray-toggle input { width: 16px; min-height: 16px; height: 16px; margin: 0; }
 
+/* v0.3: Asset auto-recommendation, Diagnostics panel, Built-in Chat Playground */
+.s-asset-hint { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; padding: 9px 12px; border-radius: 10px; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); font-size: 12px; }
+.s-asset-hint strong { color: var(--accent-ink); }
+.simple-app .s-asset-hint button { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+
+.s-diag-list { grid-column: 1 / -1; display: grid; gap: 8px; margin-top: 12px; }
+.s-diag-item { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-muted); font-size: 12px; }
+.s-diag-item.ok { border-color: color-mix(in srgb, var(--success) 34%, var(--line)); }
+.s-diag-item.warning { border-color: color-mix(in srgb, var(--warning) 40%, var(--line)); background: var(--warning-soft); }
+.s-diag-item.error { border-color: color-mix(in srgb, var(--error) 42%, var(--line)); background: var(--error-soft); }
+.s-diag-item small { color: var(--muted); }
+
+.s-chat-offline { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.s-chat-offline h2, .s-chat-offline p { margin: 0; }
+.s-chat-offline p { color: var(--muted); }
+.s-chat-shell { display: flex; flex-direction: column; gap: 14px; min-height: 540px; height: calc(100vh - 190px); }
+.s-chat-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.s-chat-top small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.s-chat-controls { display: flex; align-items: center; gap: 8px; flex: 1; max-width: 480px; }
+.s-chat-controls input { min-height: 36px; font-size: 12px; }
+.s-chat-messages { flex: 1; min-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; }
+.s-chat-empty { margin: auto; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 560px; }
+.s-chat-msg { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-muted); }
+.s-chat-msg.user { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 22%, var(--line)); align-self: flex-end; max-width: 82%; }
+.s-chat-msg.assistant { align-self: flex-start; max-width: 92%; }
+.s-chat-role { font-size: 11px; font-weight: 700; color: var(--muted); }
+.s-chat-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.s-chat-reasoning { padding: 8px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.s-chat-reasoning pre { margin: 8px 0 0; white-space: pre-wrap; font-size: 12px; }
+.s-chat-metrics { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--muted); padding-top: 6px; border-top: 1px dashed var(--line); font-family: "Cascadia Mono", Consolas, monospace; }
+.s-chat-composer { display: flex; gap: 10px; align-items: flex-end; padding-top: 10px; border-top: 1px solid var(--line); }
+.s-chat-composer textarea { flex: 1; min-height: 54px; resize: vertical; }
+
 @media (prefers-reduced-motion: reduce) {
   .simple-app *, .simple-app *::after { animation: none; transition: none; }
 }

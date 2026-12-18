@@ -54,6 +54,13 @@ export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]
 export default function LaunchView({ preset, presets, dirty, engines, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onClearEngine, onImport, onExport }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void }) {
   const field = (label: string, child: React.ReactNode) => <label className="s-field"><span>{label}</span>{child}</label>;
   const selectedModel = primaryModels.find((model) => model.path === preset.modelPath);
+  const suggestedMmproj = (() => {
+    if (!selectedModel || preset.mmprojPath) return undefined;
+    const modelDir = selectedModel.path.replace(/[\\/][^\\/]+$/, '').toLowerCase();
+    return assets.find(
+      (asset) => asset.kind === 'mmproj' && asset.path.replace(/[\\/][^\\/]+$/, '').toLowerCase() === modelDir,
+    );
+  })();
   const kvFactor = (() => {
     const kType = preset.officialArgs['--cache-type-k']?.enabled ? preset.officialArgs['--cache-type-k'].value : 'f16';
     return /q4/i.test(kType) ? 0.3 : /q8/i.test(kType) ? 0.55 : 1;
@@ -68,6 +75,14 @@ export default function LaunchView({ preset, presets, dirty, engines, primaryMod
       <section className="s-card s-core"><h2 className="s-section-title"><UiIcon name="sliders" />运行配置</h2>
         {field('引擎', <div className="s-inline"><select value={preset.engineId} onChange={(event) => onChange({ ...preset, engineId: event.target.value })}><option value="">选择 llama-server</option>{engines.map((engine) => <option key={engine.id} value={engine.id}>{engine.name} · {(engine.kind || 'unknown').toUpperCase()}{!engine.valid ? ' · 无效' : ''}</option>)}</select><button onClick={onClearEngine}>清除</button></div>)}
         <div className="s-field"><span>主模型</span><ModelPicker models={primaryModels} value={preset.modelPath} onChange={(modelPath) => onChange({ ...preset, modelPath })} /></div>
+        {suggestedMmproj && (
+          <div className="s-asset-hint" role="status">
+            <span>检测到同目录视觉投影：<strong>{suggestedMmproj.name}</strong></span>
+            <button type="button" onClick={() => onChange({ ...preset, mmprojPath: suggestedMmproj.path })}>
+              一键绑定 mmproj
+            </button>
+          </div>
+        )}
         <div className="s-grid">
           {field(
             '上下文',

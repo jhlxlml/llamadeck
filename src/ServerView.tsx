@@ -40,6 +40,8 @@ export default function ServerView({
     'your-model';
   const status = serviceStatus(state);
   const curl = `curl.exe ${apiEndpoint}/chat/completions ^\n  -H "Content-Type: application/json"${preset.apiKey ? ' ^\n  -H "Authorization: Bearer <API_KEY>"' : ''} ^\n  -d "{\\"model\\":\\"${model}\\",\\"messages\\":[{\\"role\\":\\"user\\",\\"content\\":\\"Hello\\"}]}"`;
+  const pythonSnippet = `from openai import OpenAI\n\nclient = OpenAI(base_url="${apiEndpoint}", api_key="${preset.apiKey ? '<API_KEY>' : 'no-key'}")\nresp = client.chat.completions.create(\n    model="${model}",\n    messages=[{"role": "user", "content": "Hello"}]\n)\nprint(resp.choices[0].message.content)`;
+  const clientConfigSnippet = JSON.stringify({ provider: 'openai-compatible', baseUrl: apiEndpoint, apiKey: preset.apiKey ? '<API_KEY>' : 'no-key', model }, null, 2);
   const diagnostic = state.diagnostic;
   const [now, setNow] = useState(Date.now());
   const [stats, setStats] = useState<SystemStats | null>(null);
@@ -119,6 +121,8 @@ export default function ServerView({
               </button>
               <button onClick={() => onCopy(apiEndpoint, 'OpenAI API 地址')}>复制 API 地址</button>
               <button onClick={() => onCopy(curl, 'cURL 示例')}>复制 cURL</button>
+              <button onClick={() => onCopy(pythonSnippet, 'Python SDK 示例')}>复制 Python</button>
+              <button onClick={() => onCopy(clientConfigSnippet, '客户端接入配置 JSON')}>复制客户端 JSON</button>
               {state.command && <button onClick={() => onCopy(state.command!, '启动命令')}>复制启动命令</button>}
             </>
           )}

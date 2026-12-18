@@ -29,6 +29,9 @@ declare global {
       startServer: (value: { preset: Preset; engine?: Engine }) => Promise<ServerState>;
       validateServer: (value: { preset: Preset; engine?: Engine }) => Promise<PreflightCheck[]>;
       stopServer: () => Promise<void>;
+      chatStart?: (value: { id: string; model?: string; messages: { role: 'system' | 'user' | 'assistant'; content: string }[]; temperature?: number; maxTokens?: number }) => Promise<{ id: string }>;
+      chatAbort?: () => Promise<boolean>;
+      onChatEvent?: (callback: (payload: { id: string; type: 'delta' | 'done' | 'error'; content?: string; reasoning?: string; message?: string; ttftMs?: number; elapsedMs?: number; completionTokens?: number; tps?: number }) => void) => () => void;
       openWebUI: () => Promise<string>;
       openReleasePage: () => Promise<string>;
       openLogs: () => Promise<string>;
