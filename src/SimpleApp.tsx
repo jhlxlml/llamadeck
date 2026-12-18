@@ -58,9 +58,10 @@ export default function SimpleApp() {
   const draftModels = useMemo(() => models.filter((model) => model.kind === 'draft'), [models]);
   const localEndpoint = (state.endpoint || `http://${preset.host}:${preset.port}`).replace('0.0.0.0', '127.0.0.1').replace(/\/$/, '');
   const apiEndpoint = `${localEndpoint}/v1`;
-  // Official parameter toggles are local command state; they do not require a
-  // synchronous engine/port/resource probe on every click.
-  const preflightKey = JSON.stringify(preset);
+  const preflightKey = useMemo(() => {
+    const { name: _ignoredName, ...launchFields } = preset;
+    return JSON.stringify(launchFields);
+  }, [preset]);
 
   useEffect(() => { contentRef.current?.scrollTo({ top: 0, left: 0 }); }, [page]);
 
@@ -84,7 +85,36 @@ export default function SimpleApp() {
   }, [preflightKey, engines, state.status]);
 
   const saveSettings = async (next: Settings) => { await window.llama.saveSettings(next); setSettings(next); };
-  const scan = async (directories = settings.modelDirectories, favorites = settings.favorites, recentModels = settings.recentModels || []) => { const token = ++scanToken.current; setModelsLoading(true); try { const [nextModels, nextAssets] = await Promise.all([window.llama.scanModels({ directories, favorites, recentModels }), window.llama.scanAssets(directories)]); if (token !== scanToken.current) return; setModels(nextModels); setAssets(nextAssets); } catch (error) { if (token === scanToken.current) setNotice(`扫描失败：${String(error)}`); } finally { if (token === scanToken.current) setModelsLoading(false); } };
+  const scan = async (directories = settings.modelDirectories, favorites = settings.favorites, recentModels = settings.recentModels || []) => {
+    const token = ++scanToken.current;
+    setModelsLoading(true);
+    try {
+      let nextModels: Model[];
+      let nextAssets: Asset[];
+      let warnings: string[] = [];
+      if (typeof window.llama.scanLibrary === 'function') {
+        const result = await window.llama.scanLibrary({ directories, favorites, recentModels });
+        nextModels = result.models;
+        nextAssets = result.assets;
+        warnings = result.warnings || [];
+      } else {
+        [nextModels, nextAssets] = await Promise.all([
+          window.llama.scanModels({ directories, favorites, recentModels }),
+          window.llama.scanAssets(directories),
+        ]);
+      }
+      if (token !== scanToken.current) return;
+      setModels(nextModels);
+      setAssets(nextAssets);
+      if (warnings.length) {
+        setNotice(`扫描完成，但有 ${warnings.length} 处目录/文件无法读取：${warnings[0]}`);
+      }
+    } catch (error) {
+      if (token === scanToken.current) setNotice(`扫描失败：${String(error)}`);
+    } finally {
+      if (token === scanToken.current) setModelsLoading(false);
+    }
+  };
   const clearModelScan = () => { scanToken.current++; setModelsLoading(false); setModels([]); setAssets([]); };
 
   useEffect(() => {
@@ -137,11 +167,36 @@ export default function SimpleApp() {
   const copyText = async (text: string, label: string) => { try { await navigator.clipboard.writeText(text); setNotice(`${label}已复制。`); } catch { setNotice('复制失败，请检查系统剪贴板权限。'); } };
 
   const savePreset = async () => { if (commandDrafts.pending(preset.id)) { setNotice('参数汇总有未应用修改，请先点击“识别并应用”后再保存。'); return; } const modelName = models.find((item) => item.path === preset.modelPath)?.name.replace(/\.gguf$/i, ''); const automatic = ['默认配置', '新配置', 'Default server'].includes(preset.name); const next = { ...preset, officialArgs: normalizeOfficialArgs(preset.officialArgs), name: automatic && modelName ? modelName : preset.name || modelName || '未命名配置' }; await window.llama.savePreset(next); setPreset(next); setPresets((items) => [...items.filter((item) => item.id !== next.id), next]); setNotice(`已保存配置：${next.name}`); };
-  useEffect(() => { const onShortcut = (event: KeyboardEvent) => { if (!(event.ctrlKey || event.metaKey)) return; if (event.key === 'Enter' && page === 'launch') { event.preventDefault(); if (!running) void start(); } if (event.key.toLowerCase() === 's' && page === 'launch') { event.preventDefault(); void savePreset(); } }; window.addEventListener('keydown', onShortcut); return () => window.removeEventListener('keydown', onShortcut); });
+  const shortcutRef = useRef({ page, running, start, savePreset });
+  shortcutRef.current = { page, running, start, savePreset };
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const { page: currentPage, running: isRunning, start: runStart, savePreset: runSave } = shortcutRef.current;
+      if (currentPage !== 'launch') return;
+      const target = event.target as HTMLElement | null;
+      const inEditable = Boolean(target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.isContentEditable));
+      if (event.key === 'Enter' && !inEditable) {
+        event.preventDefault();
+        if (!isRunning) void runStart();
+      }
+      if (event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        void runSave();
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, []);
   const createPreset = () => setPreset({ ...emptyPreset, id: crypto.randomUUID(), name: '新配置', engineId: preset.engineId });
   const deletePreset = async (item: Preset) => { if (!window.confirm(`删除配置“${item.name}”？`)) return; const remaining = (await window.llama.deletePreset(item.id)).map(normalizePreset); commandDrafts.clear(item.id); officialViews.clear(item.id); setPresets(remaining); if (item.id === preset.id) setPreset(remaining[0] || { ...emptyPreset, id: crypto.randomUUID(), name: '新配置' }); };
   const useModelAsset = async (model: Model) => { const kind = model.kind || 'model'; if (kind === 'mmproj') setPreset({ ...preset, mmprojPath: model.path }); else if (kind === 'draft') setPreset({ ...preset, draftModelPath: model.path, speculativeType: preset.speculativeType || 'draft-simple' }); else if (kind === 'lora') setPreset({ ...preset, loraPaths: [model.path] }); else setPreset({ ...preset, modelPath: model.path }); const recentModels = [model.path, ...(settings.recentModels || []).filter((path) => path !== model.path)].slice(0, 12); await saveSettings({ ...settings, recentModels }); setModels((items) => items.map((item) => item.path === model.path ? { ...item, lastUsed: Date.now() } : item)); setPage('launch'); };
-  const toggleFavorite = async (model: Model) => { const favorites = settings.favorites.includes(model.path) ? settings.favorites.filter((path) => path !== model.path) : [...settings.favorites, model.path]; await saveSettings({ ...settings, favorites }); await scan(settings.modelDirectories, favorites); };
+  const toggleFavorite = async (model: Model) => {
+    const isFav = settings.favorites.includes(model.path);
+    const favorites = isFav ? settings.favorites.filter((path) => path !== model.path) : [...settings.favorites, model.path];
+    await saveSettings({ ...settings, favorites });
+    setModels((items) => items.map((item) => item.path === model.path ? { ...item, favorite: !isFav } : item));
+  };
   const checkModel = async (model: Model) => window.llama.checkModel(model.path);
 
   const changeThemeColor = async (color: ThemeColor) => { setThemeColor(color); localStorage.setItem('llamadesk-theme-color', color); await saveSettings({ ...settings, themeColor: color }); };

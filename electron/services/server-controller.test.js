@@ -52,4 +52,24 @@ describe('managed session lifecycle', () => {
     const { controller, children } = fixture({ waitForHealth: async () => false, timeoutMs: 90000 });
     const state = await controller.start({}); expect(state.status).toBe('failed'); expect(state.message).toContain('90 秒'); expect(children[0].exitCode).toBe(0);
   });
+  it('redacts --api-key in the published command snapshot while passing raw args to spawn', async () => {
+    let spawnedArgs = [];
+    const { controller } = fixture({
+      prepare: async () => ({
+        executable: 'llama-server.exe',
+        args: ['-m', 'a.gguf', '--api-key', 'super-secret-token', '--host', '0.0.0.0', '--port', '8080'],
+        endpoint: 'http://0.0.0.0:8080',
+        probeEndpoint: 'http://127.0.0.1:8080',
+        preset: { modelPath: 'a.gguf', apiKey: 'super-secret-token' },
+      }),
+      spawn: (_exe, args) => { spawnedArgs = args; return fakeProcess(10); },
+      formatCommand: (exe, args) => `${exe} ${args.join(' ')}`,
+    });
+    const state = await controller.start({});
+    expect(spawnedArgs).toContain('super-secret-token');
+    expect(state.command).not.toContain('super-secret-token');
+    expect(state.command).toContain('--api-key <API_KEY>');
+    expect(state.preset.apiKey).toBe('<configured>');
+    await controller.stop();
+  });
 });

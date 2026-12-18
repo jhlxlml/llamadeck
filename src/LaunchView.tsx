@@ -1,7 +1,47 @@
+import { useEffect, useState } from 'react';
 import type { Asset, Engine, Model, Preset, PreflightCheck, ServerState } from './types';
 import CommandSummary from './CommandSummary';
 import OfficialParameters from './OfficialParameters';
 import UiIcon from './UiIcon';
+
+function NumericInput({
+  value,
+  disabled,
+  ariaLabel,
+  onCommit,
+}: {
+  value: number;
+  disabled?: boolean;
+  ariaLabel?: string;
+  onCommit: (next: number, raw: string) => void;
+}) {
+  const [draft, setDraft] = useState(() => (Number.isFinite(value) ? String(value) : ''));
+  useEffect(() => {
+    if (Number.isFinite(value) && Number(draft) !== value) {
+      setDraft(String(value));
+    }
+  }, [value]);
+  return (
+    <input
+      aria-label={ariaLabel}
+      type="number"
+      disabled={disabled}
+      value={draft}
+      onChange={(event) => {
+        const raw = event.target.value;
+        setDraft(raw);
+        if (raw.trim() === '' || raw === '-') return;
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed)) onCommit(parsed, raw);
+      }}
+      onBlur={() => {
+        if (draft.trim() === '' || draft === '-' || !Number.isFinite(Number(draft))) {
+          setDraft(Number.isFinite(value) ? String(value) : '');
+        }
+      }}
+    />
+  );
+}
 
 export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]; loading?: boolean }) {
   const problems = checks.filter((check) => !check.ok);
@@ -18,7 +58,58 @@ export default function LaunchView({ preset, presets, dirty, engines, primaryMod
       <section className="s-card s-core"><h2 className="s-section-title"><UiIcon name="sliders" />运行配置</h2>
         {field('引擎', <div className="s-inline"><select value={preset.engineId} onChange={(event) => onChange({ ...preset, engineId: event.target.value })}><option value="">选择 llama-server</option>{engines.map((engine) => <option key={engine.id} value={engine.id}>{engine.name} · {(engine.kind || 'unknown').toUpperCase()}{!engine.valid ? ' · 无效' : ''}</option>)}</select><button onClick={onClearEngine}>清除</button></div>)}
         {field('主模型', <select value={preset.modelPath} onChange={(event) => onChange({ ...preset, modelPath: event.target.value })}><option value="">选择主 GGUF 模型</option>{primaryModels.map((model) => <option key={model.path} value={model.path}>{model.name}</option>)}</select>)}
-        <div className="s-grid">{field('上下文', <input type="number" value={preset.contextSize} onChange={(event) => onChange({ ...preset, contextSize: +event.target.value, officialArgs: { ...preset.officialArgs, '--ctx-size': { enabled: true, value: event.target.value } } })} />)}<div className="s-field"><div className="s-gpu-header"><span>GPU 层数</span><label className="s-param-switch s-gpu-switch" title={preset.officialArgs['--gpu-layers']?.enabled === false ? '启用 GPU 层数参数' : '关闭 GPU 层数参数'}><input type="checkbox" aria-label="启用 GPU 层数参数" checked={preset.officialArgs['--gpu-layers']?.enabled !== false} onChange={(event) => onChange({ ...preset, officialArgs: { ...preset.officialArgs, '--gpu-layers': { enabled: event.target.checked, value: String(preset.gpuLayers) } } })} /><span aria-hidden="true" /><em>{preset.officialArgs['--gpu-layers']?.enabled === false ? '关' : '开'}</em></label></div><input aria-label="GPU 层数" type="number" value={preset.gpuLayers} disabled={preset.officialArgs['--gpu-layers']?.enabled === false} onChange={(event) => { const gpuLayers = +event.target.value; const current = preset.officialArgs['--gpu-layers']; onChange({ ...preset, gpuLayers, ...(current ? { officialArgs: { ...preset.officialArgs, '--gpu-layers': { ...current, value: String(gpuLayers) } } } : {}) }); }} /></div>{field('端口', <input type="number" value={preset.port} onChange={(event) => onChange({ ...preset, port: +event.target.value })} />)}</div>
+        <div className="s-grid">
+          {field(
+            '上下文',
+            <NumericInput
+              value={preset.contextSize}
+              onCommit={(contextSize, raw) =>
+                onChange({
+                  ...preset,
+                  contextSize,
+                  officialArgs: { ...preset.officialArgs, '--ctx-size': { enabled: true, value: raw } },
+                })
+              }
+            />,
+          )}
+          <div className="s-field">
+            <div className="s-gpu-header">
+              <span>GPU 层数</span>
+              <label className="s-param-switch s-gpu-switch" title={preset.officialArgs['--gpu-layers']?.enabled === false ? '启用 GPU 层数参数' : '关闭 GPU 层数参数'}>
+                <input
+                  type="checkbox"
+                  aria-label="启用 GPU 层数参数"
+                  checked={preset.officialArgs['--gpu-layers']?.enabled !== false}
+                  onChange={(event) =>
+                    onChange({
+                      ...preset,
+                      officialArgs: { ...preset.officialArgs, '--gpu-layers': { enabled: event.target.checked, value: String(preset.gpuLayers) } },
+                    })
+                  }
+                />
+                <span aria-hidden="true" />
+                <em>{preset.officialArgs['--gpu-layers']?.enabled === false ? '关' : '开'}</em>
+              </label>
+            </div>
+            <NumericInput
+              ariaLabel="GPU 层数"
+              value={preset.gpuLayers}
+              disabled={preset.officialArgs['--gpu-layers']?.enabled === false}
+              onCommit={(gpuLayers) => {
+                const current = preset.officialArgs['--gpu-layers'];
+                onChange({
+                  ...preset,
+                  gpuLayers,
+                  ...(current ? { officialArgs: { ...preset.officialArgs, '--gpu-layers': { ...current, value: String(gpuLayers) } } } : {}),
+                });
+              }}
+            />
+          </div>
+          {field(
+            '端口',
+            <NumericInput value={preset.port} onCommit={(port) => onChange({ ...preset, port })} />,
+          )}
+        </div>
       </section>
       <section className="s-card"><h2 className="s-section-title"><UiIcon name="network" />网络</h2>
         {field('监听地址', <select value={preset.host} onChange={(event) => onChange({ ...preset, host: event.target.value })}><option value="127.0.0.1">仅本机 127.0.0.1</option><option value="0.0.0.0">局域网 0.0.0.0</option></select>)}

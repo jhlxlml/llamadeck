@@ -1,4 +1,26 @@
 const { EventEmitter } = require('events');
+
+function redactSensitiveArgs(args) {
+  const result = [];
+  for (let index = 0; index < (args || []).length; index += 1) {
+    const token = String(args[index]);
+    if (token === '--api-key') {
+      result.push(token);
+      if (index + 1 < args.length) {
+        result.push('<API_KEY>');
+        index += 1;
+      }
+      continue;
+    }
+    if (/^--api-key=/i.test(token)) {
+      result.push('--api-key=<API_KEY>');
+      continue;
+    }
+    result.push(token);
+  }
+  return result;
+}
+
 class ServerController extends EventEmitter {
   constructor({ spawn, prepare, waitForHealth, terminate, formatCommand, diagnose, timeoutMs = 60000, healthCheck, healthIntervalMs = 5000, healthFailureThreshold = 3 }) {
     super(); Object.assign(this, { spawn, prepare, waitForHealth, terminate, formatCommand, diagnose, timeoutMs, healthCheck, healthIntervalMs, healthFailureThreshold });
@@ -13,7 +35,15 @@ class ServerController extends EventEmitter {
       const launch = await this.prepare(input);
       if (this.session !== session || session.stopping) return this.state;
       const process = this.spawn(launch.executable, launch.args, { cwd: launch.cwd, windowsHide: true }); session.process = process;
-      const snapshot = { status: 'starting', phase: 'loading-model', pid: process.pid, endpoint: launch.endpoint, startedAt: Date.now(), command: this.formatCommand(launch.executable, launch.args), preset: launch.preset ? { ...launch.preset, apiKey: launch.preset.apiKey ? '<configured>' : '' } : undefined };
+      const snapshot = {
+        status: 'starting',
+        phase: 'loading-model',
+        pid: process.pid,
+        endpoint: launch.endpoint,
+        startedAt: Date.now(),
+        command: this.formatCommand(launch.executable, redactSensitiveArgs(launch.args)),
+        preset: launch.preset ? { ...launch.preset, apiKey: launch.preset.apiKey ? '<configured>' : '' } : undefined,
+      };
       this.publish(snapshot);
       const active = () => this.session === session && !session.stopping && process.exitCode === null && process.signalCode === null;
       process.stdout?.on('data', data => { if (this.session === session) this.emit('log', data.toString()); });

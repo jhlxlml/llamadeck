@@ -14,7 +14,8 @@ const { createQuitGuard } = require('./services/quit-guard.cjs');
 const { preparePresetExport } = require('./services/configuration-transfer.cjs');
 const { diagnose } = require('./services/startup-diagnostics.cjs');
 const os = require('os');
-let win, child; let server = { status: 'stopped' };
+let win;
+let server = { status: 'stopped' };
 let hasUnsavedChanges = false;
 
 const devSmokeTest = process.argv.includes('--dev-smoke-test');
@@ -128,7 +129,12 @@ async function validateLaunch(input) {
   return { checks, preset, executable: inspection.executablePath, args };
 }
 const controller = new ServerController({
-  spawn: (executable, args, options) => { child = spawn(executable, args, options); child.stdout?.setEncoding('utf8'); child.stderr?.setEncoding('utf8'); return child; },
+  spawn: (executable, args, options) => {
+    const proc = spawn(executable, args, options);
+    proc.stdout?.setEncoding('utf8');
+    proc.stderr?.setEncoding('utf8');
+    return proc;
+  },
   waitForHealth: probeServerHealth, healthCheck: checkServerHealth, terminate: terminateProcessTree, formatCommand, diagnose,
   prepare: async input => {
     const result = await validateLaunch(input), failures = result.checks.filter(check => !check.ok && check.level !== 'warning');
@@ -143,10 +149,10 @@ const controller = new ServerController({
     return { ...result, cwd: path.dirname(result.executable), endpoint: `http://${result.preset.host}:${result.preset.port}`, probeEndpoint: `http://127.0.0.1:${result.preset.port}`, timeoutMs: (sizeGB >= 12 ? 120 : sizeGB >= 4 ? 90 : 60) * 1000 };
   },
 });
-controller.on('state', next => { server = next; if (next.status === 'stopped' || next.status === 'failed') child = undefined; emitState(); });
+controller.on('state', next => { server = next; emitState(); });
 controller.on('log', emitLog);
 
-function createWindow() { Menu.setApplicationMenu(null); const icon = app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(app.getAppPath(), 'build', 'icon.png'); win = new BrowserWindow({ show: !smokeTest || devSmokeTest, width: 1280, height: 820, minWidth: 960, minHeight: 640, icon, autoHideMenuBar: true, backgroundColor: '#0a0d12', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: !smokeTest } }); win.setMenuBarVisibility(false); win.on('close', event => { if (!quitGuard.approved) { event.preventDefault(); app.quit(); } }); if (!smokeTest || devSmokeTest) win.once('ready-to-show', () => { win.show(); }); win.webContents.setWindowOpenHandler(({ url }) => { if (url === 'https://github.com/ggml-org/llama.cpp/releases') { void shell.openExternal(url); } return { action: 'deny' }; }); win.webContents.on('console-message', entry => { console.error(`[renderer ${entry.sourceId || entry.source || ''}:${entry.lineNumber || entry.line || 0}] ${entry.message}`); }); win.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[load failed ${code}] ${description}: ${url}`)); if (smokeTest) require('./services/renderer-smoke.cjs').verifyRenderer(win, app); if ((!smokeTest || devSmokeTest) && process.env.VITE_DEV_SERVER_URL) win.loadURL(process.env.VITE_DEV_SERVER_URL); else win.loadFile(path.join(__dirname, '../dist/index.html')); }
+function createWindow() { Menu.setApplicationMenu(null); const icon = app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(app.getAppPath(), 'build', 'icon.png'); win = new BrowserWindow({ show: !smokeTest || devSmokeTest, width: 1280, height: 820, minWidth: 960, minHeight: 640, icon, autoHideMenuBar: true, backgroundColor: '#0a0d12', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, backgroundThrottling: !smokeTest } }); win.setMenuBarVisibility(false); win.on('close', event => { if (!quitGuard.approved) { event.preventDefault(); app.quit(); } }); if (!smokeTest || devSmokeTest) win.once('ready-to-show', () => { win.show(); }); win.webContents.setWindowOpenHandler(({ url }) => { if (url === 'https://github.com/ggml-org/llama.cpp/releases') { void shell.openExternal(url); } return { action: 'deny' }; }); win.webContents.on('console-message', entry => { console.error(`[renderer ${entry.sourceId || entry.source || ''}:${entry.lineNumber || entry.line || 0}] ${entry.message}`); }); win.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[load failed ${code}] ${description}: ${url}`)); if (smokeTest) require('./services/renderer-smoke.cjs').verifyRenderer(win, app); if ((!smokeTest || devSmokeTest) && process.env.VITE_DEV_SERVER_URL) win.loadURL(process.env.VITE_DEV_SERVER_URL); else win.loadFile(path.join(__dirname, '../dist/index.html')); }
 function registerIpc() {
   ipcMain.on('app:dirty-state', (event, dirty) => { if (!smokeTest && event.sender === win?.webContents && typeof dirty === 'boolean') hasUnsavedChanges = dirty; });
   ipcMain.handle('dialog:folder', async () => { const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); return result.canceled ? undefined : result.filePaths[0]; });
@@ -168,16 +174,36 @@ function registerIpc() {
     return { settings, presets };
   });
   ipcMain.handle('preset:list', () => json('presets.json', []).filter(item => item && item.id));
-  ipcMain.handle('preset:save', (_event, preset) => { const presets = json('presets.json', []).filter(item => item.id !== preset.id); presets.push(preset); write('presets.json', presets); });
+  ipcMain.handle('preset:save', (_event, preset) => {
+    const normalized = normalizePreset(preset);
+    const presets = json('presets.json', []).filter(item => item.id !== normalized.id);
+    presets.push(normalized);
+    write('presets.json', presets);
+  });
   ipcMain.handle('preset:delete', (_event, id) => { const presets = json('presets.json', []).filter(item => item.id !== id); write('presets.json', presets); return presets; });
   ipcMain.handle('preset:export', async (_event, preset) => { const exported = preparePresetExport(preset); const result = await dialog.showSaveDialog(win, { defaultPath: exported.filename, filters:[{name:'JSON',extensions:['json']}] }); if (!result.canceled && result.filePath) fs.writeFileSync(result.filePath, exported.content); return !result.canceled; });
   ipcMain.handle('preset:import', async () => { const result = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] }); if (result.canceled || !result.filePaths[0]) return undefined; return normalizePreset(JSON.parse(fs.readFileSync(result.filePaths[0], 'utf8'))); });
   ipcMain.handle('diagnostics:export', async (_event, payload) => { const result = await dialog.showSaveDialog(win, { defaultPath:'llamadeck-diagnostics.json', filters:[{name:'JSON',extensions:['json']}] }); if (!result.canceled && result.filePath) fs.writeFileSync(result.filePath, JSON.stringify(payload,null,2)); return !result.canceled; });
   ipcMain.handle('engine:import', (_event, directory) => engineRecord(directory));
-  ipcMain.handle('engine:options', async (_event, engine, force) => { const inspection = await inspectAsync(engine?.path); if (!inspection.valid) throw Error(inspection.message); return helpOptions(inspection.executablePath, force === true); });
+  ipcMain.handle('engine:options', async (_event, engine, force) => {
+    const settings = json('settings.json', { engines: [] });
+    const enginePath = typeof engine?.path === 'string' ? engine.path : '';
+    const isRegistered = settings.engines.some(item => item.id === engine?.id && path.resolve(item.path).toLowerCase() === path.resolve(enginePath).toLowerCase());
+    if (!enginePath || !isRegistered) throw Error('引擎尚未注册或已被移除，请在设置中重新添加。');
+    const inspection = await inspectAsync(enginePath);
+    if (!inspection.valid) throw Error(inspection.message);
+    return helpOptions(inspection.executablePath, force === true);
+  });
+  ipcMain.handle('models:scan-all', (_event, input) => scanInWorker('all', input?.directories, input?.favorites, input?.recentModels));
   ipcMain.handle('models:scan', (_event, input) => scanInWorker('models', input.directories, input.favorites, input.recentModels));
   ipcMain.handle('models:assets', (_event, directories) => scanInWorker('assets', directories));
-  ipcMain.handle('models:check', (_event, file) => workerRequest('model-scan-worker.cjs', { mode: 'check', file }));
+  ipcMain.handle('models:check', (_event, file) => {
+    const settings = json('settings.json', { modelDirectories: [] });
+    if (typeof file !== 'string' || !registered(file, settings.modelDirectories)) {
+      throw Error('模型文件不属于当前已添加的模型目录，无法校验。');
+    }
+    return workerRequest('model-scan-worker.cjs', { mode: 'check', file });
+  });
   ipcMain.handle('server:state', () => server);
   ipcMain.handle('server:open-webui', async () => { if (server.status !== 'ready' || !server.endpoint) throw Error('The llama.cpp service is not ready.'); const endpoint = new URL(server.endpoint); const target = `http://127.0.0.1:${endpoint.port || '80'}/`; await shell.openExternal(target); return target; });
   ipcMain.handle('app:open-release-page', async () => { const target = 'https://github.com/ggml-org/llama.cpp/releases'; await shell.openExternal(target); return target; });

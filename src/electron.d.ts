@@ -20,6 +20,7 @@ declare global {
       exportDiagnostics: (value: Diagnostic[]) => Promise<boolean>;
       importEngine: (directory: string) => Promise<Engine>;
       engineOptions: (engine: Engine, force?: boolean) => Promise<ParameterDefinition[]>;
+      scanLibrary?: (value: { directories: string[]; favorites: string[]; recentModels?: string[] }) => Promise<{ models: Model[]; assets: Asset[]; warnings: string[] }>;
       scanModels: (value: { directories: string[]; favorites: string[]; recentModels?: string[] }) => Promise<Model[]>;
       scanAssets: (directories: string[]) => Promise<Asset[]>;
       checkModel: (file: string) => Promise<ModelCheckResult>;

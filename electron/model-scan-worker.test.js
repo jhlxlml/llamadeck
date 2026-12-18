@@ -52,4 +52,18 @@ describe('model asset scanner', () => {
       ['Qwen3-Eagle3-Q4.gguf', 'draft'],
     ]));
   });
+
+  it('scans models and assets in a single pass and keeps valid results when one directory is missing', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'llamadeck-all-'));
+    temporaryDirectories.push(directory);
+    fs.writeFileSync(path.join(directory, 'Llama-8B-Q4_K_M.gguf'), 'GGUF');
+    fs.writeFileSync(path.join(directory, 'lora-style.safetensors'), 'data');
+
+    const result = await scan('all', [directory, path.join(directory, 'does-not-exist')]);
+    expect(result.models).toHaveLength(1);
+    expect(result.models[0].name).toBe('Llama-8B-Q4_K_M.gguf');
+    expect(result.assets).toHaveLength(1);
+    expect(result.assets[0].name).toBe('lora-style.safetensors');
+    expect(result.warnings).toHaveLength(1);
+  });
 });
