@@ -1,59 +1,50 @@
-# LlamaDeck
+# LlamaDeck `v0.5.0`
 
-面向 Windows x64 `llama.cpp` 的 Electron 便携 GUI 启动器。它不下载模型或引擎；选择已解压的 CPU 或 CUDA 引擎目录后，在应用目录旁保存配置和日志。
+面向 Windows x64 `llama.cpp` 的 Electron 便携桌面工作站。支持单模型与多模型路由、多实例并行运行、智能显存调优、内置多模态对话测试台、硬件温控监控与在线 GGUF 断点续传下载；所有配置与日志保存在应用目录旁的 `LlamaDeck-data` 便携目录中。
 
-## 开发环境
+## 核心特性
 
-- Node.js 22.12+（当前验证环境为 Node.js 24）
+- **启动与智能调优**
+  - 支持 **单模型模式** 与 **多模型路由模式（`--models-dir` / `--models-max`）**，以及多实例并行管理。
+  - 实时结合本机 GPU 显存与 GGUF 架构元数据提供 **显存预警（充裕 / 偏紧 / 回退内存 / 不足）** 与 **一键「智能推荐」**（自动推荐 GPU 层数、上下文、Flash Attention 与 KV 量化）。
+  - 自动解析所选 `llama-server.exe --help` 能力，提供分组官方参数、场景模板与双向同步命令行编辑器；支持多 LoRA 缩放（`--lora-scaled`）、同目录 mmproj 自动提示、Draft/Speculative 与 `--device` GPU 选择。
+- **模型库与在线下载器**
+  - 后台多线程递归扫描 GGUF、自动聚合分片模型、结构完整性检查、收藏/标签/备注、资源管理器定位与**安全移入回收站**。
+  - 内置 **GGUF 在线下载器**：支持 `HF-Mirror`、`魔搭 ModelScope` 与 `HuggingFace` 检索，自动聚合大模型分片一键队列下载，支持 `.part` HTTP Range 断点续传与残留文件清理。
+- **服务控制台与生态接入**
+  - 实时展示内存/显存占用、`/slots` 并发槽位、推理速度（`tok/s`）与分级日志过滤。
+  - 内置一键复制接入模板：**API URL / cURL / Python SDK / Cherry Studio & Open WebUI / Continue.dev / Cline**。
+  - 支持 **异常崩溃自动重启守护**（指数退避，5 分钟最多 3 次）与 **Windows 原生桌面通知**（就绪、崩溃、下载完成、GPU 高温告警）。
+- **内置多模态对话测试台**
+  - 直连本机 OpenAI 兼容接口进行流式对话与图片粘贴/上传测试，支持 Markdown 代码高亮渲染、**本地多会话持久化**、Markdown 导出、**TTFT / tok/s** 指标徽章与 **3 轮测速基准 + 柱状图对比**。
+- **硬件与温控监控**
+  - 实时采集本机 CPU / GPU 温度、负载、显存、功耗、风扇、60 秒 SVG 曲线与模型磁盘空间，支持自定义 GPU 高温桌面告警阈值。
+- **Studio UI/UX**
+  - 无边框自定义标题栏、可折叠侧边栏、`Ctrl+K` 全局命令面板、5 套主题色 + 浅色/深色模式、完整中英文（`zh-CN / en`）切换、系统托盘常驻与开机自启。
+
+## 开发与验证
+
+- 环境要求：Node.js 22.12+（当前验证环境为 Node.js 24）
 
 ```powershell
 npm install
 npm run dev
 ```
 
-开发启动优先使用 `build.electronDist` 指向的本地 Electron，与发布运行时保持一致；本地运行时不存在时会提示并使用 npm 安装的 Electron。
-
-启动会等待实际 IPv4 页面响应（最多 30 秒），随后显示应用窗口。更新主进程或 preload 后，需要在原终端 Ctrl+C 再重新执行，不是仅刷新页面。已有 Vite 正在运行时，可用 `node scripts/dev-electron.cjs --verify` 进行隔离开发页回归；这会短暂显示测试窗口，用临时配置执行检查并自动退出，不加载真实模型。
-
-开发启动检查实际 `http://127.0.0.1:1420/` 页面，最多等待 30 秒。终端出现 `[dev] 正在打开 LlamaDeck` 后会显示运行时路径；若仍无窗口，请保留完整终端输出，不需要删除配置或重新打包。
-
-发布时执行 `npm run package`，会生成 `release/LlamaDeck-*-win-x64-portable.zip`。解压后双击其中的 `LlamaDeck.exe` 即可运行，无需安装、无需 Node.js，复制到其他 Windows x64 电脑即可使用。该默认方式不需要下载 NSIS 打包工具，适合网络受限环境。
-
-如需单文件 EXE，可在网络可访问 GitHub/微软分发节点时运行 `npm run package:exe`。
-
-## 在其他电脑上使用
-
-1. 默认 ZIP 版本必须复制整个解压目录（不能只复制其中的 EXE）。单文件 `package:exe` 版本才可以只复制 portable EXE 到可写目录，例如 `D:\\LlamaDeck`。首次启动会创建 `LlamaDeck-data`。
-2. 在“设置”中重新选择该电脑上的 llama.cpp 解压目录；适配当前及后续 Windows 发布版本，运行时读取 `--help` 校验支持的参数，不承诺旧版本兼容。
-3. 在“模型库”添加本机模型目录。模型和引擎不会被复制进启动器，换电脑时只需重新选择路径。
-4. 如果使用 CUDA 版，请在目标电脑安装匹配的 NVIDIA 驱动，并确保引擎目录中的 CUDA DLL 与 exe 位于同一发布包内。
-
-便携数据（预设、收藏、配置和服务日志）保存在 EXE 旁的 `LlamaDeck-data`，整个目录可以和 EXE 一起复制迁移。建议使用 Windows 10/11 x64；Windows 账户需要对所在目录具有写入权限。
-
-## 使用方式
-
-1. 在“设置”中选择已解压的 llama.cpp CPU 或 CUDA 目录；应用会验证 `llama-server.exe`。
-2. 在“模型库”添加包含 `.gguf` 模型的目录并扫描。
-3. 在“启动配置”选择引擎和模型，按需要填写 mmproj、LoRA、GPU 层数与 API 参数。
-4. 默认仅监听 `127.0.0.1`；改为局域网监听时必须设置 API Key。
-
-单个配置的导入/导出在启动页“高级选项”内。导入另存为新配置，不覆盖同名或同 ID 记录；路径及引擎需要按本机情况确认。导出会保留 API Key，含密钥时会先提醒，请不要公开分享。
-
-运行期间，每 5 秒进行一次有超时的本机健康请求。连续 3 次失败显示“服务无响应”，进程不会被自动终止；恢复后自动回到“运行中”。检查使用本机地址，并携带实际配置的 API Key；不会恢复已取消的 Token/请求统计。
-
-参数汇总中的未应用命令在本次会话内跨页保留；上方配置变化不会覆盖草稿，会提示核对差异。切换命令格式需要先应用或恢复，退出前会提醒未保存/未应用修改。确认退出后会停止受管理服务；取消退出不会停止服务。
-
-附加参数不能覆盖表单管理的参数，也不能包含当前引擎不支持的旗标。启动时会重新检查引擎、模型目录、端口及参数；内存提示仅为粗略估算，不是显存保证。
-
-## 验证（不打包）
+测试与构建：
 
 ```powershell
 npm test
 npm run build
 npm run smoke:dev
-node scripts/smoke-dev.cjs --vendor
 ```
 
-窗口冒烟测试使用临时配置，验证页面切换、参数汇总和官方参数开关，不启动真实模型服务，不改现有配置。`--vendor` 使用本地发布运行时；这些命令都不会打包。
+> 更新 Electron 主进程（`electron/`）或 `preload.cjs` 后，请重启 `npm run dev`。
 
-模型详情中的结构检查会核对 GGUF 元数据和已知 tensor 数据边界；未知量化类型会明确提示检查范围。没有可信校验值时，不声称已验证内容哈希或推理结果。
+## 便携版打包发布
+
+```powershell
+npm run package
+```
+
+默认生成 `release/LlamaDeck-0.5.0-win-x64-portable.zip`（解压后运行 `LlamaDeck.exe`，无需安装、无需 Node.js，数据保存在同级 `LlamaDeck-data` 目录）。如需单文件 EXE 可运行 `npm run package:exe`。

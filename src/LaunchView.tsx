@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { Asset, Engine, Model, Preset, PreflightCheck, ServerState } from './types';
+import type { Asset, Engine, HardwareSnapshot, Model, Preset, PreflightCheck, ServerState } from './types';
 import CommandSummary from './CommandSummary';
 import OfficialParameters from './OfficialParameters';
 import ModelPicker from './ModelPicker';
 import UiIcon from './UiIcon';
+import { useI18n } from './i18n-context';
+import { computeAutoTuneRecommendation, computeMemoryEstimate, evaluateHardwareFit } from './auto-tune';
 
 function NumericInput({
   value,
@@ -45,19 +47,81 @@ function NumericInput({
 }
 
 export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]; loading?: boolean }) {
+  const { t } = useI18n();
   const problems = checks.filter((check) => !check.ok);
-  return <div className={`s-preflight ${problems.length ? 'has-problems' : 'ok'}`}>
-    <div className="s-preflight-summary"><span className="s-preflight-dot" />{loading ? '检查中…' : problems.length ? `${problems.length} 项启动检查需要处理` : '启动前检查通过'}{problems.length > 0 && <details><summary>查看建议</summary><div className="s-preflight-details">{problems.map((check) => <div key={check.name} className="s-preflight-item"><b>{check.name}</b><span>{check.detail}</span>{check.advice && <small>{check.advice}</small>}</div>)}</div></details>}</div>
-  </div>;
+  if (!loading && problems.length === 0) {
+    return (
+      <div className="s-preflight ok">
+        <div className="s-preflight-summary">
+          <UiIcon name="check" size={14} />
+          <span>{t.launch.preflightOk}</span>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className={`s-preflight ${problems.length ? 'has-problems' : 'ok'}`}>
+      <details>
+        <summary className="s-preflight-summary">
+          <UiIcon name={loading ? 'refresh' : 'alert'} size={14} />
+          <span>{loading ? t.common.checking : `${problems.length} 项待处理`}</span>
+          {problems.length > 0 && <UiIcon name="chevron" size={13} />}
+        </summary>
+        {problems.length > 0 && (
+          <div className="s-preflight-details">
+            {problems.map((check) => (
+              <div key={check.name} className="s-preflight-item">
+                <b>{check.name}</b>
+                <span>{check.detail}</span>
+                {check.advice && <small>{check.advice}</small>}
+              </div>
+            ))}
+          </div>
+        )}
+      </details>
+    </div>
+  );
 }
 
-export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onClearEngine, onImport, onExport }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void }) {
-  const field = (label: string, child: React.ReactNode) => <label className="s-field"><span>{label}</span>{child}</label>;
+export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onClearEngine, onImport, onExport, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void; onAddEngine?: () => void; onAddModels?: () => void }) {
+  const { t } = useI18n();
+  const [lowerTab, setLowerTab] = useState<'params' | 'command' | 'both'>('both');
+  const [copiedEndpoint, setCopiedEndpoint] = useState(false);
+  const field = (label: string, child: React.ReactNode, flag?: string) => (
+    <label className="s-field">
+      <span className="s-field-label">
+        <span>{label}</span>
+        {flag && <code className="s-field-flag">{flag}</code>}
+      </span>
+      {child}
+    </label>
+  );
   const selectedEngine = engines.find((engine) => engine.id === preset.engineId);
   const [showApiKey, setShowApiKey] = useState(false);
   const [devices, setDevices] = useState<{ id: string; label: string }[]>([]);
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [devicesError, setDevicesError] = useState('');
+  const [hardware, setHardware] = useState<HardwareSnapshot | null>(null);
+  const [tuneNote, setTuneNote] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    if (typeof window.llama?.systemMonitor === 'function') {
+      window.llama
+        .systemMonitor()
+        .then((snap) => {
+          if (active) setHardware(snap);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setTuneNote('');
+  }, [preset.id, preset.modelPath]);
 
   useEffect(() => {
     setDevices([]);
@@ -105,53 +169,71 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
       (asset) => asset.kind === 'mmproj' && asset.path.replace(/[\\/][^\\/]+$/, '').toLowerCase() === modelDir,
     );
   })();
-  const kvBytesFor = (type: string) => {
-    const t = type.toLowerCase();
-    if (t === 'f32') return 4;
-    if (t.startsWith('q8')) return 1.06;
-    if (t.startsWith('q5')) return 0.68;
-    if (t.startsWith('q4') || t.startsWith('iq4')) return 0.56;
-    return 2;
+  const memEst = computeMemoryEstimate(selectedModel, preset);
+  const { weightMB, kvMB, totalMB: totalEstMB, exactKv } = memEst;
+  const hwFit = evaluateHardwareFit(memEst, hardware);
+  const applyAutoTune = () => {
+    if (!selectedModel) return;
+    const result = computeAutoTuneRecommendation(selectedModel, preset, hardware);
+    onChange(result.preset);
+    setTuneNote(result.summary);
   };
-  const kType = preset.officialArgs['--cache-type-k']?.enabled ? preset.officialArgs['--cache-type-k'].value : 'f16';
-  const vType = preset.officialArgs['--cache-type-v']?.enabled ? preset.officialArgs['--cache-type-v'].value : 'f16';
-  const parallelSlots = preset.officialArgs['--parallel']?.enabled && preset.parallel > 0 ? preset.parallel : 1;
-  const weightMB = selectedModel ? Math.ceil(selectedModel.size / 1048576) : 0;
-  const exactKv = Boolean(selectedModel?.blockCount && selectedModel?.kvHeads && selectedModel?.headDim);
-  const kvMB = selectedModel
-    ? exactKv
-      ? Math.ceil(
-          (selectedModel.blockCount! *
-            selectedModel.kvHeads! *
-            selectedModel.headDim! *
-            (preset.contextSize || 4096) *
-            (kvBytesFor(kType) + kvBytesFor(vType)) *
-            parallelSlots) /
-            1048576,
-        )
-      : Math.ceil((preset.contextSize || 4096) * 0.04 * ((kvBytesFor(kType) + kvBytesFor(vType)) / 4) * parallelSlots)
-    : 0;
-  const totalEstMB = weightMB + kvMB;
+  const needsSetup = engines.length === 0 || directories.length === 0;
+  const endpointHost = preset.host === '0.0.0.0' ? '127.0.0.1' : (preset.host || '127.0.0.1');
+  const endpointBase = `http://${endpointHost}:${preset.port || 8080}`;
+  const gpuLayersEnabled = preset.officialArgs['--gpu-layers']?.enabled !== false;
+  const copyEndpoint = async () => {
+    try {
+      await navigator.clipboard.writeText(`${endpointBase}/v1`);
+      setCopiedEndpoint(true);
+      window.setTimeout(() => setCopiedEndpoint(false), 1400);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
   return <>
+    {needsSetup && (
+      <div className="s-onboarding" role="region" aria-label="快速上手引导">
+        <span className="s-onboarding-title"><UiIcon name="sparkles" size={15} />快速上手：</span>
+        <button type="button" className={`s-step-pill ${engines.length > 0 ? 'done' : ''}`} onClick={onAddEngine}>
+          {engines.length > 0 ? <UiIcon name="check" size={13} /> : <b>1</b>}
+          添加 llama.cpp 引擎
+        </button>
+        <span className="s-step-arrow">→</span>
+        <button type="button" className={`s-step-pill ${directories.length > 0 ? 'done' : ''}`} onClick={onAddModels}>
+          {directories.length > 0 ? <UiIcon name="check" size={13} /> : <b>2</b>}
+          添加模型目录
+        </button>
+        <span className="s-step-arrow">→</span>
+        <span className="s-step-pill muted"><b>3</b> 选择模型并启动</span>
+      </div>
+    )}
     <div className="s-preset-bar">
-      <button className="s-new-preset" onClick={onNew}><UiIcon name="plus" size={15} />新建配置</button>
-      <button type="button" className="s-new-preset" onClick={onDuplicate} title="复制当前配置为新副本"><UiIcon name="copy" size={14} />复制配置</button>
-      {presets.map((item) => (
-        <div key={item.id} className={`s-preset ${item.id === preset.id ? 'active' : ''}`}>
-          <button onClick={() => onSelectPreset(item)}>
-            {item.id === preset.id ? (preset.name || item.name) : item.name}
-            {item.id === preset.id && dirty && <span className="s-preset-dot" title="有未保存修改" />}
-          </button>
-          <button className="s-preset-remove" title="删除配置" aria-label={`删除配置 ${item.name}`} onClick={() => onDelete(item)}><UiIcon name="close" size={13} /></button>
-        </div>
-      ))}
+      <div className="s-preset-actions">
+        <button type="button" className="s-new-preset s-icon-btn-sm" title={t.launch.newPreset} aria-label={t.launch.newPreset} onClick={onNew}><UiIcon name="plus" size={15} /></button>
+        <button type="button" className="s-new-preset s-icon-btn-sm" title={t.launch.duplicatePreset} aria-label={t.launch.duplicatePreset} onClick={onDuplicate}><UiIcon name="copy" size={14} /></button>
+      </div>
+      <div className="s-preset-list" role="tablist" aria-label={t.launch.presetName}>
+        {presets.map((item) => {
+          const displayName = item.id === preset.id ? (preset.name || item.name) : item.name;
+          return (
+            <div key={item.id} className={`s-preset ${item.id === preset.id ? 'active' : ''}`}>
+              <button type="button" title={displayName} onClick={() => onSelectPreset(item)}>
+                <span className="s-preset-name">{displayName}</span>
+                {item.id === preset.id && dirty && <span className="s-preset-dot" title="未保存修改" />}
+              </button>
+              <button type="button" className="s-preset-remove" title={t.common.remove} aria-label={`${t.common.remove} ${item.name}`} onClick={() => onDelete(item)}><UiIcon name="close" size={13} /></button>
+            </div>
+          );
+        })}
+      </div>
       <div className="s-preset-rename">
         <input
           type="text"
           value={preset.name}
-          placeholder="配置名称"
-          aria-label="当前配置名称"
-          title="修改当前配置名称，按 Enter 或点击保存生效"
+          placeholder={t.launch.presetNamePlaceholder}
+          aria-label={t.launch.presetName}
+          title={t.launch.presetName}
           onChange={(event) => onChange({ ...preset, name: event.target.value })}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
@@ -160,19 +242,22 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
             }
           }}
         />
-        {dirty && (
-          <button type="button" className="primary s-preset-quick-save" onClick={onSave}>
-            <UiIcon name="save" size={13} />
-            保存
-          </button>
-        )}
+        <button
+          type="button"
+          className={`s-preset-quick-save s-icon-btn-sm ${dirty ? 'primary' : ''}`}
+          title={dirty ? t.launch.saveChanges : t.launch.saveCurrent}
+          aria-label={dirty ? t.launch.saveChanges : t.launch.saveCurrent}
+          onClick={onSave}
+        >
+          <UiIcon name="save" size={14} />
+        </button>
       </div>
     </div>
     <div className="s-launch">
       <section className="s-card s-core">
         <div className="s-section-heading">
-          <h2 className="s-section-title"><UiIcon name="sliders" />运行配置</h2>
-          <div className="s-mode-switch" role="tablist" aria-label="启动模式">
+          <h2 className="s-section-title"><UiIcon name="sliders" />{t.launch.coreConfig}</h2>
+          <div className="s-mode-switch" role="tablist" aria-label="Launch mode">
             <button
               type="button"
               role="tab"
@@ -180,7 +265,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
               className={(preset.launchMode || 'single') === 'single' ? 'active' : ''}
               onClick={() => onChange({ ...preset, launchMode: 'single' })}
             >
-              单模型
+              {t.launch.singleMode}
             </button>
             <button
               type="button"
@@ -189,47 +274,71 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
               className={preset.launchMode === 'router' ? 'active' : ''}
               onClick={() => onChange({ ...preset, launchMode: 'router', modelsDir: preset.modelsDir || directories[0] || '' })}
             >
-              多模型路由
+              {t.launch.routerMode}
             </button>
           </div>
         </div>
-        {field('引擎', <div className="s-inline"><select value={preset.engineId} onChange={(event) => onChange({ ...preset, engineId: event.target.value })}><option value="">选择 llama-server</option>{engines.map((engine) => <option key={engine.id} value={engine.id}>{engine.name} · {(engine.kind || 'unknown').toUpperCase()}{!engine.valid ? ' · 无效' : ''}</option>)}</select><button onClick={onClearEngine}>清除</button></div>)}
+        {field(
+          t.launch.engine,
+          <div className="s-inline">
+            <select value={preset.engineId} onChange={(event) => onChange({ ...preset, engineId: event.target.value })}>
+              <option value="">{t.launch.selectEngine}</option>
+              {engines.map((engine) => (
+                <option key={engine.id} value={engine.id}>
+                  {engine.name} · {(engine.kind || 'unknown').toUpperCase()}{!engine.valid ? ' · Invalid' : ''}
+                </option>
+              ))}
+            </select>
+            {preset.engineId && (
+              <button type="button" className="s-icon-btn s-engine-clear" title={t.common.clear} aria-label={t.common.clear} onClick={onClearEngine}>
+                <UiIcon name="close" size={15} />
+              </button>
+            )}
+          </div>,
+        )}
         {preset.launchMode === 'router' ? (
           <div className="s-router-fields">
             {field(
-              '路由模型目录（--models-dir）',
+              t.launch.routerDir,
               <select value={preset.modelsDir || ''} onChange={(event) => onChange({ ...preset, modelsDir: event.target.value })}>
-                <option value="">选择已添加的模型目录</option>
+                <option value="">{t.launch.selectRouterDir}</option>
                 {directories.map((dir) => (
                   <option key={dir} value={dir}>{dir}</option>
                 ))}
               </select>,
+              '--models-dir',
             )}
             {field(
-              '最大同时常驻模型数（--models-max）',
+              t.launch.routerMax,
               <NumericInput
+                ariaLabel={t.launch.routerMax}
                 value={preset.modelsMax ?? 2}
                 onCommit={(modelsMax) => onChange({ ...preset, modelsMax: Math.max(1, Math.round(modelsMax)) })}
               />,
+              '--models-max',
             )}
           </div>
         ) : (
           <>
-            <div className="s-field"><span>主模型</span><ModelPicker models={primaryModels} value={preset.modelPath} onChange={(modelPath) => onChange({ ...preset, modelPath })} /></div>
+            <div className="s-field">
+              <span className="s-field-label"><span>{t.launch.mainModel}</span></span>
+              <ModelPicker models={primaryModels} value={preset.modelPath} onChange={(modelPath) => onChange({ ...preset, modelPath })} />
+            </div>
             {suggestedMmproj && (
               <div className="s-asset-hint" role="status">
-                <span className="s-asset-hint-text"><UiIcon name="sparkles" size={15} /><span>检测到同目录视觉投影：<strong>{suggestedMmproj.name}</strong></span></span>
+                <span className="s-asset-hint-text"><UiIcon name="sparkles" size={15} /><span>{t.launch.mmprojHint}<strong>{suggestedMmproj.name}</strong></span></span>
                 <button type="button" onClick={() => onChange({ ...preset, mmprojPath: suggestedMmproj.path })}>
-                  一键绑定 mmproj
+                  {t.launch.bindMmproj}
                 </button>
               </div>
             )}
           </>
         )}
-        <div className="s-grid">
-          {field(
-            '上下文',
+        <div className="s-grid-2">
+          <div className="s-field">
+            <span className="s-field-label"><span>{t.launch.context}</span><code className="s-field-flag">--ctx-size</code></span>
             <NumericInput
+              ariaLabel={t.launch.context}
               value={preset.contextSize}
               onCommit={(contextSize, raw) =>
                 onChange({
@@ -238,16 +347,40 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
                   officialArgs: { ...preset.officialArgs, '--ctx-size': { enabled: true, value: raw } },
                 })
               }
-            />,
-          )}
+            />
+            <div className="s-quick-chips">
+              {[
+                [4096, '4K'],
+                [8192, '8K'],
+                [16384, '16K'],
+                [32768, '32K'],
+                [65536, '64K'],
+              ].map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  className={`s-chip ${preset.contextSize === val ? 'active' : ''}`}
+                  onClick={() =>
+                    onChange({
+                      ...preset,
+                      contextSize: Number(val),
+                      officialArgs: { ...preset.officialArgs, '--ctx-size': { enabled: true, value: String(val) } },
+                    })
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="s-field">
             <div className="s-gpu-header">
-              <span>GPU 层数</span>
-              <label className="s-param-switch s-gpu-switch" title={preset.officialArgs['--gpu-layers']?.enabled === false ? '启用 GPU 层数参数' : '关闭 GPU 层数参数'}>
+              <span>{t.launch.gpuLayers}</span>
+              <label className="s-param-switch s-gpu-switch" title={gpuLayersEnabled ? '关闭 GPU 层数参数' : '启用 GPU 层数参数'}>
                 <input
                   type="checkbox"
                   aria-label="启用 GPU 层数参数"
-                  checked={preset.officialArgs['--gpu-layers']?.enabled !== false}
+                  checked={gpuLayersEnabled}
                   onChange={(event) =>
                     onChange({
                       ...preset,
@@ -256,13 +389,13 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
                   }
                 />
                 <span aria-hidden="true" />
-                <em>{preset.officialArgs['--gpu-layers']?.enabled === false ? '关' : '开'}</em>
+                <em>{gpuLayersEnabled ? '开' : '关'}</em>
               </label>
             </div>
             <NumericInput
-              ariaLabel="GPU 层数"
+              ariaLabel={t.launch.gpuLayers}
               value={preset.gpuLayers}
-              disabled={preset.officialArgs['--gpu-layers']?.enabled === false}
+              disabled={!gpuLayersEnabled}
               onCommit={(gpuLayers) => {
                 const current = preset.officialArgs['--gpu-layers'];
                 onChange({
@@ -272,149 +405,262 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
                 });
               }}
             />
+            {gpuLayersEnabled && (
+              <div className="s-quick-chips">
+                {[
+                  [-1, '全卸载 (-1)'],
+                  [0, '仅 CPU (0)'],
+                ].map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className={`s-chip ${preset.gpuLayers === val ? 'active' : ''}`}
+                    onClick={() => {
+                      const current = preset.officialArgs['--gpu-layers'];
+                      onChange({
+                        ...preset,
+                        gpuLayers: Number(val),
+                        ...(current ? { officialArgs: { ...preset.officialArgs, '--gpu-layers': { ...current, value: String(val) } } } : {}),
+                      });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          {field(
-            '端口',
-            <NumericInput value={preset.port} onCommit={(port) => onChange({ ...preset, port })} />,
-          )}
         </div>
         {selectedModel && (
-          <div className="s-mem-budget" title="启发式粗估，不含框架开销与具体 GPU 架构差异">
+          <div className={`s-mem-budget fit-${hwFit.level}`} title={hwFit.advice || '启发式粗估，不含框架开销与具体 GPU 架构差异'}>
             <div className="s-mem-budget-head">
-              <span>{exactKv ? '架构级内存/显存估算' : '内存/显存粗估'}：<strong>{(totalEstMB / 1024).toFixed(1)} GB</strong></span>
-              <small>权重 {(weightMB / 1024).toFixed(1)} GB + KV 缓存约 {(kvMB / 1024).toFixed(2)} GB</small>
+              <div className="s-mem-budget-title">
+                <span>{exactKv ? '架构级显存估算' : '显存粗估'}：<strong>{(totalEstMB / 1024).toFixed(1)} GB</strong></span>
+                {hwFit.label && <span className={`s-fit-badge ${hwFit.level}`}>{hwFit.label}</span>}
+              </div>
+              <button
+                type="button"
+                className="s-autotune-btn"
+                title="根据当前可用显存与模型架构自动推荐 GPU 层数、上下文、Flash Attention 与 KV 量化"
+                onClick={applyAutoTune}
+              >
+                <UiIcon name="sparkles" size={13} />
+                <span>智能推荐</span>
+              </button>
+            </div>
+            <div className="s-mem-budget-sub">
+              <small>权重 {(weightMB / 1024).toFixed(1)} GB + KV 约 {(kvMB / 1024).toFixed(2)} GB</small>
+              {hwFit.totalVramMB > 0 ? (
+                <small>可用显存 {(hwFit.availVramMB / 1024).toFixed(1)} / {(hwFit.totalVramMB / 1024).toFixed(1)} GB ({hwFit.gpuSummary})</small>
+              ) : hwFit.freeRamMB > 0 ? (
+                <small>可用内存 {(hwFit.freeRamMB / 1024).toFixed(1)} GB</small>
+              ) : null}
             </div>
             <div className="s-progress-track">
-              <div className="s-progress-fill" style={{ width: `${Math.min(100, Math.round((weightMB / Math.max(1, totalEstMB)) * 100))}%` }} />
-              <div className="s-progress-fill secondary" style={{ width: `${Math.min(100, Math.round((kvMB / Math.max(1, totalEstMB)) * 100))}%` }} />
+              <div
+                className={`s-progress-fill ${hwFit.level === 'oom' ? 'danger' : ''}`}
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.round((weightMB / Math.max(1, hwFit.availVramMB > 0 ? Math.max(hwFit.availVramMB, totalEstMB) : totalEstMB)) * 100),
+                  )}%`,
+                }}
+              />
+              <div
+                className="s-progress-fill secondary"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.round((kvMB / Math.max(1, hwFit.availVramMB > 0 ? Math.max(hwFit.availVramMB, totalEstMB) : totalEstMB)) * 100),
+                  )}%`,
+                }}
+              />
             </div>
+            {tuneNote && <div className="s-tune-note"><UiIcon name="check" size={13} /><span>{tuneNote}</span></div>}
           </div>
         )}
+        <details className="s-advanced">
+          <summary><span>{t.launch.advancedSummary}</span><UiIcon name="chevron" size={15} /></summary>
+          <div className="s-advanced-body">
+            {field('视觉投影 (mmproj)', <select value={preset.mmprojPath || ''} onChange={(event) => onChange({ ...preset, mmprojPath: event.target.value })}><option value="">不使用</option>{assets.filter((asset) => asset.kind === 'mmproj').map((asset) => <option key={asset.path} value={asset.path}>{asset.name}</option>)}</select>)}
+            {field(
+              'LoRA 适配器（支持多选）',
+              <div className="s-lora-picker">
+                <select
+                  value=""
+                  onChange={(event) => {
+                    const selected = event.target.value;
+                    if (!selected || preset.loraPaths.includes(selected)) return;
+                    onChange({ ...preset, loraPaths: [...preset.loraPaths, selected] });
+                  }}
+                >
+                  <option value="">{preset.loraPaths.length ? '继续添加 LoRA…' : '选择要添加的 LoRA'}</option>
+                  {assets
+                    .filter((asset) => asset.kind === 'lora' && !preset.loraPaths.includes(asset.path))
+                    .map((asset) => (
+                      <option key={asset.path} value={asset.path}>
+                        {asset.name}
+                      </option>
+                    ))}
+                </select>
+                {preset.loraPaths.length > 0 && (
+                  <div className="s-lora-chips">
+                    {preset.loraPaths.map((loraPath) => {
+                      const label = assets.find((asset) => asset.path === loraPath)?.name || loraPath.split(/[\\/]/).pop() || loraPath;
+                      const scale = preset.loraScales?.[loraPath] ?? 1;
+                      return (
+                        <span className="s-path-item s-lora-chip" key={loraPath}>
+                          <span className="s-path-text" title={loraPath}>{label}</span>
+                          <input
+                            type="number"
+                            step="0.1"
+                            className="s-lora-scale"
+                            aria-label={`${label} 缩放权重`}
+                            title="LoRA 权重（1.0 使用 --lora，其他值使用 --lora-scaled）"
+                            value={scale}
+                            onChange={(event) => {
+                              const val = Number(event.target.value);
+                              if (!Number.isFinite(val)) return;
+                              onChange({
+                                ...preset,
+                                loraScales: { ...(preset.loraScales || {}), [loraPath]: val },
+                              });
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="s-path-remove"
+                            title="移除 LoRA"
+                            aria-label={`移除 LoRA ${label}`}
+                            onClick={() => {
+                              const nextScales = { ...(preset.loraScales || {}) };
+                              delete nextScales[loraPath];
+                              onChange({ ...preset, loraPaths: preset.loraPaths.filter((item) => item !== loraPath), loraScales: nextScales });
+                            }}
+                          >
+                            <UiIcon name="close" size={14} />
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>,
+            )}
+            {field('Draft / Speculative 模型', <select value={preset.draftModelPath || ''} onChange={(event) => onChange({ ...preset, draftModelPath: event.target.value, speculativeType: event.target.value ? (preset.speculativeType || 'draft-simple') : 'none' })}><option value="">不使用</option>{draftModels.map((model) => <option key={model.path} value={model.path}>{model.name}</option>)}</select>)}
+            {preset.draftModelPath && field('Draft 类型', <select value={preset.speculativeType || 'draft-simple'} onChange={(event) => onChange({ ...preset, speculativeType: event.target.value as Preset['speculativeType'] })}><option value="draft-simple">Draft simple</option><option value="draft-eagle3">Eagle3</option><option value="draft-mtp">MTP</option><option value="draft-dflash">DFlash</option><option value="draft-dspark">DSpark</option></select>)}
+            {field('附加参数', <textarea value={preset.extraArgs} onChange={(event) => onChange({ ...preset, extraArgs: event.target.value })} />)}
+            <div className="s-field">
+              <div className="s-gpu-header">
+                <span>计算设备（--device）</span>
+                <button type="button" disabled={!selectedEngine || devicesLoading} onClick={() => void detectDevices()}>
+                  {devicesLoading ? '检测中…' : '检测可用 GPU'}
+                </button>
+              </div>
+              {devicesError && <small className="s-command-error">{devicesError}</small>}
+              {devices.length > 0 && (
+                <div className="s-device-list">
+                  {devices.map((dev) => (
+                    <label key={dev.id} className="s-device-item">
+                      <input
+                        type="checkbox"
+                        checked={selectedDevices.includes(dev.id)}
+                        onChange={() => toggleDevice(dev.id)}
+                      />
+                      <strong>{dev.id}</strong>
+                      <small title={dev.label}>{dev.label}</small>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="s-preset-transfer">
+              <button type="button" onClick={onImport}>{t.launch.importPreset}</button>
+              <button type="button" onClick={onExport}>{t.launch.exportPreset}</button>
+            </div>
+          </div>
+        </details>
       </section>
-      <section className="s-card"><h2 className="s-section-title"><UiIcon name="network" />网络</h2>
-        {field('监听地址', <select value={preset.host} onChange={(event) => onChange({ ...preset, host: event.target.value })}><option value="127.0.0.1">仅本机 127.0.0.1</option><option value="0.0.0.0">局域网 0.0.0.0</option></select>)}
+      <section className="s-card s-net-card">
+        <h2 className="s-section-title"><UiIcon name="network" />{t.launch.network}</h2>
+        <div className="s-net-row">
+          {field(
+            t.launch.listenHost,
+            <select value={preset.host} onChange={(event) => onChange({ ...preset, host: event.target.value })}>
+              <option value="127.0.0.1">{t.launch.localOnly}</option>
+              <option value="0.0.0.0">{t.launch.lanMode}</option>
+            </select>,
+          )}
+          {field(
+            t.launch.port,
+            <NumericInput ariaLabel={t.launch.port} value={preset.port} onCommit={(port) => onChange({ ...preset, port })} />,
+          )}
+        </div>
         {field(
-          'API Key',
+          t.launch.apiKey,
           <div className="s-password-wrap">
             <input
               type={showApiKey ? 'text' : 'password'}
               value={preset.apiKey}
-              placeholder={preset.host === '0.0.0.0' ? '局域网模式必填' : '可选'}
+              placeholder={preset.host === '0.0.0.0' ? t.launch.apiKeyLanPlaceholder : t.launch.apiKeyOptional}
               onChange={(event) => onChange({ ...preset, apiKey: event.target.value })}
             />
             <button
               type="button"
               className="s-password-toggle"
-              aria-label={showApiKey ? '隐藏 API Key' : '显示 API Key'}
-              title={showApiKey ? '隐藏 API Key' : '显示 API Key'}
+              aria-label={showApiKey ? 'Hide API Key' : 'Show API Key'}
+              title={showApiKey ? 'Hide API Key' : 'Show API Key'}
               onClick={() => setShowApiKey((prev) => !prev)}
             >
               <UiIcon name={showApiKey ? 'eye-off' : 'eye'} size={15} />
             </button>
           </div>,
         )}
-        <details className="s-advanced"><summary><span>高级选项（mmproj / LoRA / Draft / 设备）</span><UiIcon name="chevron" size={15} /></summary>
-          <div className="s-advanced-body">
-          {field('配置名称', <input value={preset.name} onChange={(event) => onChange({ ...preset, name: event.target.value })} />)}
-          <div className="s-preset-transfer"><button type="button" onClick={onImport}>导入单个配置</button><button type="button" onClick={onExport}>导出当前配置</button></div>
-          {field('视觉投影 (mmproj)', <select value={preset.mmprojPath || ''} onChange={(event) => onChange({ ...preset, mmprojPath: event.target.value })}><option value="">不使用</option>{assets.filter((asset) => asset.kind === 'mmproj').map((asset) => <option key={asset.path} value={asset.path}>{asset.name}</option>)}</select>)}
-          {field(
-            'LoRA 适配器（支持多选）',
-            <div className="s-lora-picker">
-              <select
-                value=""
-                onChange={(event) => {
-                  const selected = event.target.value;
-                  if (!selected || preset.loraPaths.includes(selected)) return;
-                  onChange({ ...preset, loraPaths: [...preset.loraPaths, selected] });
-                }}
+        <div className="s-endpoint-summary">
+          <div className="s-endpoint-row">
+            <span>API 地址</span>
+            <div className="s-endpoint-val">
+              <code title={`${endpointBase}/v1`}>{endpointBase}/v1</code>
+              <button
+                type="button"
+                className="s-endpoint-copy"
+                title={copiedEndpoint ? '已复制' : t.common.copy}
+                aria-label={t.common.copy}
+                onClick={() => void copyEndpoint()}
               >
-                <option value="">{preset.loraPaths.length ? '继续添加 LoRA…' : '选择要添加的 LoRA'}</option>
-                {assets
-                  .filter((asset) => asset.kind === 'lora' && !preset.loraPaths.includes(asset.path))
-                  .map((asset) => (
-                    <option key={asset.path} value={asset.path}>
-                      {asset.name}
-                    </option>
-                  ))}
-              </select>
-              {preset.loraPaths.length > 0 && (
-                <div className="s-lora-chips">
-                  {preset.loraPaths.map((loraPath) => {
-                    const label = assets.find((asset) => asset.path === loraPath)?.name || loraPath.split(/[\\/]/).pop() || loraPath;
-                    const scale = preset.loraScales?.[loraPath] ?? 1;
-                    return (
-                      <span className="s-path-item s-lora-chip" key={loraPath}>
-                        <span className="s-path-text" title={loraPath}>{label}</span>
-                        <input
-                          type="number"
-                          step="0.1"
-                          className="s-lora-scale"
-                          aria-label={`${label} 缩放权重`}
-                          title="LoRA 权重（1.0 使用 --lora，其他值使用 --lora-scaled）"
-                          value={scale}
-                          onChange={(event) => {
-                            const val = Number(event.target.value);
-                            if (!Number.isFinite(val)) return;
-                            onChange({
-                              ...preset,
-                              loraScales: { ...(preset.loraScales || {}), [loraPath]: val },
-                            });
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="s-path-remove"
-                          title="移除 LoRA"
-                          aria-label={`移除 LoRA ${label}`}
-                          onClick={() => {
-                            const nextScales = { ...(preset.loraScales || {}) };
-                            delete nextScales[loraPath];
-                            onChange({ ...preset, loraPaths: preset.loraPaths.filter((item) => item !== loraPath), loraScales: nextScales });
-                          }}
-                        >
-                          <UiIcon name="close" size={14} />
-                        </button>
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
-            </div>,
-          )}
-          {field('Draft / Speculative 模型', <select value={preset.draftModelPath || ''} onChange={(event) => onChange({ ...preset, draftModelPath: event.target.value, speculativeType: event.target.value ? (preset.speculativeType || 'draft-simple') : 'none' })}><option value="">不使用</option>{draftModels.map((model) => <option key={model.path} value={model.path}>{model.name}</option>)}</select>)}
-          {preset.draftModelPath && field('Draft 类型', <select value={preset.speculativeType || 'draft-simple'} onChange={(event) => onChange({ ...preset, speculativeType: event.target.value as Preset['speculativeType'] })}><option value="draft-simple">Draft simple</option><option value="draft-eagle3">Eagle3</option><option value="draft-mtp">MTP</option><option value="draft-dflash">DFlash</option><option value="draft-dspark">DSpark</option></select>)}
-          {field('附加参数', <textarea value={preset.extraArgs} onChange={(event) => onChange({ ...preset, extraArgs: event.target.value })} />)}
-          <div className="s-field">
-            <div className="s-gpu-header">
-              <span>计算设备（--device）</span>
-              <button type="button" disabled={!selectedEngine || devicesLoading} onClick={() => void detectDevices()}>
-                {devicesLoading ? '检测中…' : '检测可用 GPU'}
+                <UiIcon name={copiedEndpoint ? 'check' : 'copy'} size={13} />
               </button>
             </div>
-            {devicesError && <small className="s-command-error">{devicesError}</small>}
-            {devices.length > 0 && (
-              <div className="s-device-list">
-                {devices.map((dev) => (
-                  <label key={dev.id} className="s-device-item">
-                    <input
-                      type="checkbox"
-                      checked={selectedDevices.includes(dev.id)}
-                      onChange={() => toggleDevice(dev.id)}
-                    />
-                    <strong>{dev.id}</strong>
-                    <small title={dev.label}>{dev.label}</small>
-                  </label>
-                ))}
-              </div>
-            )}
           </div>
+          <div className="s-endpoint-row">
+            <span>当前模式</span>
+            <strong title={preset.launchMode === 'router' ? (preset.modelsDir || '') : (selectedModel?.name || '')}>
+              {preset.launchMode === 'router'
+                ? `${t.launch.routerMode} · 上限 ${preset.modelsMax ?? 2}`
+                : `${t.launch.singleMode} · ${selectedModel ? selectedModel.name : '未选模型'}`}
+            </strong>
           </div>
-        </details>
-        <button className={`s-save-preset ${dirty ? 'primary' : ''}`} onClick={onSave}><UiIcon name="save" size={16} />{dirty ? '保存修改' : '保存当前配置'}</button>
+          <div className="s-endpoint-row">
+            <span>访问范围</span>
+            <strong>{preset.host === '0.0.0.0' ? '局域网可访问' : '仅本机回环'}</strong>
+          </div>
+          <div className="s-endpoint-row">
+            <span>运行状态</span>
+            <span className={`s-endpoint-badge ${state.phase}`}>
+              {state.phase === 'ready' ? '运行中' : state.phase === 'starting' ? '启动中' : state.phase === 'failed' ? '异常' : '未启动'}
+            </span>
+          </div>
+        </div>
       </section>
     </div>
-    <OfficialParameters engine={engines.find((engine) => engine.id === preset.engineId)} preset={preset} onChange={onChange} />
-    <CommandSummary key={preset.id} preset={preset} executable={engines.find((engine) => engine.id === preset.engineId)?.executablePath || 'llama-server.exe'} onApply={onChange} />
+    <div className="s-lower-tabs" role="tablist" aria-label="下方工作区视图">
+      <div className="s-mode-switch">
+        <button type="button" role="tab" aria-selected={lowerTab === 'both'} className={lowerTab === 'both' ? 'active' : ''} onClick={() => setLowerTab('both')}>全部显示</button>
+        <button type="button" role="tab" aria-selected={lowerTab === 'params'} className={lowerTab === 'params' ? 'active' : ''} onClick={() => setLowerTab('params')}>{t.official.title}</button>
+        <button type="button" role="tab" aria-selected={lowerTab === 'command'} className={lowerTab === 'command' ? 'active' : ''} onClick={() => setLowerTab('command')}>{t.command.title}</button>
+      </div>
+    </div>
+    {(lowerTab === 'both' || lowerTab === 'params') && <OfficialParameters engine={engines.find((engine) => engine.id === preset.engineId)} preset={preset} onChange={onChange} />}
+    {(lowerTab === 'both' || lowerTab === 'command') && <CommandSummary key={preset.id} preset={preset} executable={engines.find((engine) => engine.id === preset.engineId)?.executablePath || 'llama-server.exe'} onApply={onChange} />}
   </>;
 }

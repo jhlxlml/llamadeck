@@ -9,7 +9,17 @@ function normalizeSettings(value) {
   return {
     schemaVersion: 1, language: source.language === 'en' ? 'en' : 'zh-CN', themeColor: ['violet', 'blue', 'teal', 'rose', 'amber'].includes(source.themeColor) ? source.themeColor : 'violet',
     minimizeToTray: source.minimizeToTray === true,
+    autoRestartOnCrash: source.autoRestartOnCrash === true,
+    desktopNotifications: source.desktopNotifications !== false,
+    gpuTempAlertC: Number.isInteger(Number(source.gpuTempAlertC)) && Number(source.gpuTempAlertC) >= 0 && Number(source.gpuTempAlertC) <= 110 ? Number(source.gpuTempAlertC) : 85,
     autoStartPresetId: text(source.autoStartPresetId),
+    modelMeta: source.modelMeta && typeof source.modelMeta === 'object' && !Array.isArray(source.modelMeta)
+      ? Object.fromEntries(
+          Object.entries(source.modelMeta)
+            .filter(([k, v]) => typeof k === 'string' && v && typeof v === 'object')
+            .map(([k, v]) => [k, { tags: strings(v.tags).slice(0, 8), note: text(v.note).slice(0, 200) }]),
+        )
+      : {},
     modelDirectories: strings(source.modelDirectories), favorites: strings(source.favorites), recentModels: strings(source.recentModels).slice(0, 12),
     engines: (Array.isArray(source.engines) ? source.engines : []).filter(item => item && typeof item.path === 'string' && typeof item.id === 'string').map(item => ({ id: item.id, path: item.path, name: text(item.name, path.basename(item.path)), executablePath: text(item.executablePath), version: text(item.version), kind: ['cpu', 'cuda', 'vulkan', 'rocm', 'sycl', 'opencl', 'unknown'].includes(item.kind) ? item.kind : 'unknown', valid: item.valid === true, message: text(item.message) })),
   };

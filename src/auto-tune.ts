@@ -1,0 +1,286 @@
+import type { HardwareSnapshot, Model, Preset } from './types';
+
+export type MemoryEstimate = {
+  weightMB: number;
+  kvMB: number;
+  overheadMB: number;
+  totalMB: number;
+  exactKv: boolean;
+};
+
+export type HardwareFitLevel = 'optimal' | 'tight' | 'offload' | 'oom' | 'unknown';
+
+export type HardwareFit = {
+  level: HardwareFitLevel;
+  availVramMB: number;
+  totalVramMB: number;
+  freeRamMB: number;
+  gpuSummary: string;
+  label: string;
+  advice: string;
+};
+
+export type AutoTuneResult = {
+  preset: Preset;
+  summary: string;
+  reasons: string[];
+};
+
+const KV_BYTES_PER_ELEM: Record<string, number> = {
+  f32: 4,
+  f16: 2,
+  bf16: 2,
+  q8_0: 1.06,
+  q5_1: 0.72,
+  q5_0: 0.68,
+  q4_1: 0.6,
+  q4_0: 0.56,
+  iq4_nl: 0.56,
+};
+
+export function kvBytesForType(type: string): number {
+  const key = (type || 'f16').toLowerCase();
+  if (key in KV_BYTES_PER_ELEM) return KV_BYTES_PER_ELEM[key];
+  if (key.startsWith('q8')) return 1.06;
+  if (key.startsWith('q5')) return 0.68;
+  if (key.startsWith('q4') || key.startsWith('iq4')) return 0.56;
+  return 2;
+}
+
+export function computeMemoryEstimate(
+  model: Model | undefined,
+  preset: Pick<Preset, 'contextSize' | 'parallel' | 'officialArgs'>,
+  override?: { contextSize?: number; kType?: string; vType?: string },
+): MemoryEstimate {
+  if (!model) {
+    return { weightMB: 0, kvMB: 0, overheadMB: 0, totalMB: 0, exactKv: false };
+  }
+  const kType = override?.kType ?? (preset.officialArgs['--cache-type-k']?.enabled ? preset.officialArgs['--cache-type-k'].value : 'f16');
+  const vType = override?.vType ?? (preset.officialArgs['--cache-type-v']?.enabled ? preset.officialArgs['--cache-type-v'].value : 'f16');
+  const ctx = Math.max(512, override?.contextSize ?? (preset.contextSize || 4096));
+  const parallelSlots = preset.officialArgs['--parallel']?.enabled && preset.parallel > 0 ? preset.parallel : 1;
+  const weightMB = Math.ceil(model.size / 1048576);
+  const exactKv = Boolean(model.blockCount && model.kvHeads && model.headDim);
+  const kvMB = exactKv
+    ? Math.ceil(
+        (model.blockCount! *
+          model.kvHeads! *
+          model.headDim! *
+          ctx *
+          (kvBytesForType(kType) + kvBytesForType(vType)) *
+          parallelSlots) /
+          1048576,
+      )
+    : Math.ceil(ctx * 0.04 * ((kvBytesForType(kType) + kvBytesForType(vType)) / 4) * parallelSlots);
+  const overheadMB = 420;
+  return {
+    weightMB,
+    kvMB,
+    overheadMB,
+    totalMB: weightMB + kvMB + overheadMB,
+    exactKv,
+  };
+}
+
+export function evaluateHardwareFit(estimate: MemoryEstimate, hardware: HardwareSnapshot | null): HardwareFit {
+  if (!hardware || estimate.totalMB <= 0) {
+    return {
+      level: 'unknown',
+      availVramMB: 0,
+      totalVramMB: 0,
+      freeRamMB: 0,
+      gpuSummary: '',
+      label: '',
+      advice: '',
+    };
+  }
+  const gpus = hardware.gpus || [];
+  const totalVramMB = gpus.reduce((sum, gpu) => sum + Math.max(0, gpu.memTotalMB || 0), 0);
+  const availVramMB = gpus.reduce((sum, gpu) => sum + Math.max(0, (gpu.memTotalMB || 0) - (gpu.memUsedMB || 0)), 0);
+  const freeRamMB = Math.max(0, hardware.memory?.freeMB || 0);
+  const gpuSummary =
+    gpus.length === 1
+      ? gpus[0].name
+      : gpus.length > 1
+        ? `${gpus.length}× GPU`
+        : '仅 CPU';
+
+  if (totalVramMB > 0) {
+    if (estimate.totalMB <= availVramMB * 0.88) {
+      return {
+        level: 'optimal',
+        availVramMB,
+        totalVramMB,
+        freeRamMB,
+        gpuSummary,
+        label: '显存充裕',
+        advice: '可全量 GPU 卸载运行',
+      };
+    }
+    if (estimate.totalMB <= availVramMB * 1.02) {
+      return {
+        level: 'tight',
+        availVramMB,
+        totalVramMB,
+        freeRamMB,
+        gpuSummary,
+        label: '显存偏紧',
+        advice: '建议开启 Flash Attention 或 KV 量化',
+      };
+    }
+    if (estimate.totalMB <= availVramMB + freeRamMB * 0.85) {
+      return {
+        level: 'offload',
+        availVramMB,
+        totalVramMB,
+        freeRamMB,
+        gpuSummary,
+        label: '需部分回退内存',
+        advice: '超出当前可用显存，建议使用智能推荐分配 GPU 层数',
+      };
+    }
+    return {
+      level: 'oom',
+      availVramMB,
+      totalVramMB,
+      freeRamMB,
+      gpuSummary,
+      label: '显存/内存不足',
+      advice: '极易启动失败，请降低上下文或换用更小量化版本',
+    };
+  }
+
+  if (estimate.totalMB <= freeRamMB * 0.8) {
+    return {
+      level: 'optimal',
+      availVramMB: 0,
+      totalVramMB: 0,
+      freeRamMB,
+      gpuSummary,
+      label: '内存充裕',
+      advice: '纯 CPU 模式内存充足',
+    };
+  }
+  if (estimate.totalMB <= freeRamMB * 0.96) {
+    return {
+      level: 'tight',
+      availVramMB: 0,
+      totalVramMB: 0,
+      freeRamMB,
+      gpuSummary,
+      label: '内存偏紧',
+      advice: '建议适当降低上下文长度',
+    };
+  }
+  return {
+    level: 'oom',
+    availVramMB: 0,
+    totalVramMB: 0,
+    freeRamMB,
+    gpuSummary,
+    label: '内存不足',
+    advice: '模型体积超出当前可用系统内存',
+  };
+}
+
+export function computeAutoTuneRecommendation(
+  model: Model,
+  preset: Preset,
+  hardware: HardwareSnapshot | null,
+): AutoTuneResult {
+  const gpus = hardware?.gpus || [];
+  const totalVramMB = gpus.reduce((sum, gpu) => sum + Math.max(0, gpu.memTotalMB || 0), 0);
+  const availVramMB = gpus.reduce((sum, gpu) => sum + Math.max(0, (gpu.memTotalMB || 0) - (gpu.memUsedMB || 0)), 0);
+  const hasGpu = totalVramMB > 0;
+  const maxModelCtx = model.contextLength && model.contextLength >= 2048 ? model.contextLength : 65536;
+  const ctxCandidates = [32768, 16384, 8192, 4096].filter((c) => c <= maxModelCtx);
+  if (ctxCandidates.length === 0) ctxCandidates.push(4096);
+
+  const reasons: string[] = [];
+  let chosenCtx = ctxCandidates[ctxCandidates.length - 1];
+  let chosenKvType: 'f16' | 'q8_0' | 'q4_0' = 'f16';
+  let chosenGpuLayers = hasGpu ? -1 : 0;
+  let enableFlashAttn = hasGpu;
+
+  if (hasGpu) {
+    const safeVramMB = availVramMB * 0.9;
+    // Try full GPU offload with best context and minimal KV quantization
+    let foundFull = false;
+    for (const kvType of ['f16', 'q8_0', 'q4_0'] as const) {
+      for (const ctx of ctxCandidates) {
+        const est = computeMemoryEstimate(model, preset, { contextSize: ctx, kType: kvType, vType: kvType });
+        if (est.totalMB <= safeVramMB) {
+          chosenCtx = ctx;
+          chosenKvType = kvType;
+          chosenGpuLayers = -1;
+          foundFull = true;
+          break;
+        }
+      }
+      if (foundFull) break;
+    }
+
+    if (!foundFull) {
+      // Partial GPU offload: pick q8_0 KV cache and 8K (or 4K) context, compute layer split
+      chosenKvType = 'q8_0';
+      chosenCtx = ctxCandidates.includes(8192) ? 8192 : ctxCandidates[ctxCandidates.length - 1];
+      const est = computeMemoryEstimate(model, preset, { contextSize: chosenCtx, kType: chosenKvType, vType: chosenKvType });
+      const blocks = model.blockCount || 32;
+      const vramForWeights = Math.max(0, safeVramMB - est.overheadMB - est.kvMB);
+      const ratio = est.weightMB > 0 ? Math.min(1, vramForWeights / est.weightMB) : 0;
+      chosenGpuLayers = Math.max(0, Math.min(blocks, Math.floor(blocks * ratio)));
+      reasons.push(`部分卸载 ${chosenGpuLayers}/${blocks} 层至 GPU`);
+    } else {
+      reasons.push('全量 GPU 卸载 (-1)');
+    }
+  } else {
+    const freeRamMB = Math.max(0, hardware?.memory?.freeMB || 8192);
+    const safeRamMB = freeRamMB * 0.78;
+    chosenGpuLayers = 0;
+    enableFlashAttn = false;
+    for (const ctx of ctxCandidates) {
+      const est = computeMemoryEstimate(model, preset, { contextSize: ctx, kType: 'q8_0', vType: 'q8_0' });
+      if (est.totalMB <= safeRamMB) {
+        chosenCtx = ctx;
+        chosenKvType = 'q8_0';
+        break;
+      }
+    }
+    reasons.push('纯 CPU 模式 (0)');
+  }
+
+  reasons.push(`上下文 ${chosenCtx >= 1024 ? `${Math.round(chosenCtx / 1024)}K` : chosenCtx}`);
+  if (enableFlashAttn) reasons.push('Flash Attention');
+  if (chosenKvType !== 'f16') reasons.push(`KV ${chosenKvType}`);
+
+  const nextOfficialArgs: Preset['officialArgs'] = {
+    ...preset.officialArgs,
+    '--ctx-size': { enabled: true, value: String(chosenCtx) },
+    '--gpu-layers': { enabled: true, value: String(chosenGpuLayers) },
+  };
+  if (enableFlashAttn) {
+    nextOfficialArgs['--flash-attn'] = { enabled: true, value: 'on', takesValue: false };
+  }
+  if (chosenKvType !== 'f16') {
+    nextOfficialArgs['--cache-type-k'] = { enabled: true, value: chosenKvType, takesValue: true };
+    nextOfficialArgs['--cache-type-v'] = { enabled: true, value: chosenKvType, takesValue: true };
+  } else {
+    if (nextOfficialArgs['--cache-type-k']) {
+      nextOfficialArgs['--cache-type-k'] = { ...nextOfficialArgs['--cache-type-k'], enabled: false };
+    }
+    if (nextOfficialArgs['--cache-type-v']) {
+      nextOfficialArgs['--cache-type-v'] = { ...nextOfficialArgs['--cache-type-v'], enabled: false };
+    }
+  }
+
+  return {
+    preset: {
+      ...preset,
+      contextSize: chosenCtx,
+      gpuLayers: chosenGpuLayers,
+      officialArgs: nextOfficialArgs,
+    },
+    summary: `已应用智能推荐：${reasons.join(' · ')}`,
+    reasons,
+  };
+}

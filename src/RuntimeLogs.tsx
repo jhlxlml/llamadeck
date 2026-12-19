@@ -20,7 +20,7 @@ export default memo(function RuntimeLogs({
   filter?: LogLevelFilter;
   keyword?: string;
 }) {
-  const logs = useSyncExternalStore(runtimeLogs.subscribe, runtimeLogs.getSnapshot);
+  const logs = useSyncExternalStore(runtimeLogs.subscribe, runtimeLogs.getSnapshot, runtimeLogs.getSnapshot);
   const preRef = useRef<HTMLPreElement>(null);
   const pinnedRef = useRef(true);
 

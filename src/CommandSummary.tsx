@@ -4,12 +4,14 @@ import type { Preset } from './types';
 import UiIcon from './UiIcon';
 import { commandDrafts } from './command-drafts';
 import { confirmDialog } from './confirm-dialog';
+import { useI18n } from './i18n-context';
 
 export default function CommandSummary({ preset, executable = 'llama-server.exe', onApply }: { preset: Preset; executable?: string; onApply: (preset: Preset) => void }) {
+  const { t } = useI18n();
   // Keep the summary compact and consistent with the familiar CLI format;
   // the actual server process still launches with the resolved absolute path.
   const displayExecutable = executable.split(/[\\/]/).pop() || 'llama-server.exe';
-  const cachedDraft = useSyncExternalStore(commandDrafts.subscribe, () => commandDrafts.get(preset.id));
+  const cachedDraft = useSyncExternalStore(commandDrafts.subscribe, () => commandDrafts.get(preset.id), () => commandDrafts.get(preset.id));
   const [command, setCommand] = useState('');
   const [shell, setShell] = useState<'cmd' | 'powershell'>(() => commandDrafts.get(preset.id)?.shell || 'cmd');
   const [error, setError] = useState('');
@@ -51,11 +53,11 @@ export default function CommandSummary({ preset, executable = 'llama-server.exe'
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
   };
   return <section className="s-card s-command">
-    <div className="s-command-title"><div><h2 className="s-section-title"><UiIcon name="terminal" />参数汇总</h2><p>可直接编辑或粘贴完整命令，应用后会同步上方配置。</p></div><div className="s-command-toolbar"><select aria-label="命令格式" value={shell} onChange={(event) => { if (commandDrafts.pending(preset.id)) { setError('切换命令格式前，请先识别并应用或恢复当前配置。'); return; } setShell(event.target.value as 'cmd' | 'powershell'); }}><option value="cmd">Windows CMD</option><option value="powershell">PowerShell</option></select><button onClick={() => navigator.clipboard.writeText(command)}><UiIcon name="copy" size={15} />复制</button></div></div>
+    <div className="s-command-title"><div><h2 className="s-section-title"><UiIcon name="terminal" />{t.command.title}</h2><p>{t.command.subtitle}</p></div><div className="s-command-toolbar"><select aria-label="Shell" value={shell} onChange={(event) => { if (commandDrafts.pending(preset.id)) { setError('切换命令格式前，请先识别并应用或恢复当前配置。'); return; } setShell(event.target.value as 'cmd' | 'powershell'); }}><option value="cmd">Windows CMD</option><option value="powershell">PowerShell</option></select><button type="button" className="s-icon-btn-sm" title={t.common.copy} aria-label={t.common.copy} onClick={() => navigator.clipboard.writeText(command)}><UiIcon name="copy" size={14} /></button></div></div>
     <textarea spellCheck={false} value={command} aria-invalid={Boolean(error)} onChange={(event) => { const value = event.target.value; setCommand(value); try { commandDrafts.set(preset.id, { base: commandFor(preset, shell, displayExecutable), value, shell, stale: commandDrafts.get(preset.id)?.stale }); } catch {} if (error) setError(''); }} />
-    {cachedDraft && cachedDraft.base !== cachedDraft.value && <p className="s-command-error" role="status">命令有未应用修改，请先“识别并应用”后再启动。</p>}
-    {cachedDraft?.stale && <p className="s-command-error" role="status">上方配置已变更；手动命令已保留，应用前请核对差异。</p>}
+    {cachedDraft && cachedDraft.base !== cachedDraft.value && <p className="s-command-error" role="status">{t.command.pendingNotice}</p>}
+    {cachedDraft?.stale && <p className="s-command-error" role="status">{t.command.staleNotice}</p>}
     {error && <p className="s-command-error" role="alert">{error}</p>}
-    <div className="s-command-actions"><button onClick={refresh}>恢复当前配置</button><button className="primary" onClick={apply}>识别并应用</button></div>
+    <div className="s-command-actions"><button onClick={refresh}>{t.command.restore}</button><button className="primary" onClick={apply}>{t.command.apply}</button></div>
   </section>;
 }

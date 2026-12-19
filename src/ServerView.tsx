@@ -1,19 +1,25 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { Model, Preset, ServerState, SystemStats } from './types';
+import type { InstancePoolSnapshot, Model, Preset, ServerSlot, ServerState, SystemStats } from './types';
 import UiIcon from './UiIcon';
 import RuntimeLogs, { type LogLevelFilter } from './RuntimeLogs';
 import { serviceStatus } from './runtime-status';
 import { runtimeSpeed } from './runtime-log-store';
+import { useI18n } from './i18n-context';
 
 const formatMB = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
 
 export default function ServerView({
   state,
+  pool,
   preset,
+  presets = [],
   models,
   apiEndpoint,
   onStart,
+  onStartPreset,
   onStop,
+  onSelectInstance,
+  onStopAll,
   onRestart,
   onOpenWebUI,
   onCopy,
@@ -22,11 +28,16 @@ export default function ServerView({
   onClearDiskLogs,
 }: {
   state: ServerState;
+  pool?: InstancePoolSnapshot;
   preset: Preset;
+  presets?: Preset[];
   models: Model[];
   apiEndpoint: string;
   onStart: () => void;
-  onStop: () => void;
+  onStartPreset?: (target: Preset) => void;
+  onStop: (id?: string) => void;
+  onSelectInstance?: (id: string) => void;
+  onStopAll?: () => void;
   onRestart: () => void;
   onOpenWebUI: () => void;
   onCopy: (text: string, label: string) => void;
@@ -34,6 +45,7 @@ export default function ServerView({
   onOpenLogs: () => void;
   onClearDiskLogs: () => void;
 }) {
+  const { t } = useI18n();
   const model =
     models.find((item) => item.path === preset.modelPath)?.name.replace(/\.gguf$/i, '') ||
     preset.modelPath?.split(/[\\/]/).pop()?.replace(/\.gguf$/i, '') ||
@@ -42,12 +54,23 @@ export default function ServerView({
   const curl = `curl.exe ${apiEndpoint}/chat/completions ^\n  -H "Content-Type: application/json"${preset.apiKey ? ' ^\n  -H "Authorization: Bearer <API_KEY>"' : ''} ^\n  -d "{\\"model\\":\\"${model}\\",\\"messages\\":[{\\"role\\":\\"user\\",\\"content\\":\\"Hello\\"}]}"`;
   const pythonSnippet = `from openai import OpenAI\n\nclient = OpenAI(base_url="${apiEndpoint}", api_key="${preset.apiKey ? '<API_KEY>' : 'no-key'}")\nresp = client.chat.completions.create(\n    model="${model}",\n    messages=[{"role": "user", "content": "Hello"}]\n)\nprint(resp.choices[0].message.content)`;
   const clientConfigSnippet = JSON.stringify({ provider: 'openai-compatible', baseUrl: apiEndpoint, apiKey: preset.apiKey ? '<API_KEY>' : 'no-key', model }, null, 2);
+  const cherrySnippet = `API Host: ${apiEndpoint}\nModel ID: ${model}\nAPI Key: ${preset.apiKey ? '<API_KEY>' : 'no-key'}`;
+  const continueSnippet = `models:\n  - name: ${model}\n    provider: openai\n    model: ${model}\n    apiBase: ${apiEndpoint}\n    apiKey: ${preset.apiKey ? '<API_KEY>' : 'no-key'}`;
+  const clineSnippet = JSON.stringify({ apiProvider: 'openai', openAiBaseUrl: apiEndpoint, openAiApiKey: preset.apiKey ? '<API_KEY>' : 'no-key', openAiModelId: model }, null, 2);
   const diagnostic = state.diagnostic;
   const [now, setNow] = useState(Date.now());
   const [stats, setStats] = useState<SystemStats | null>(null);
+  const [slots, setSlots] = useState<ServerSlot[]>([]);
   const [logFilter, setLogFilter] = useState<LogLevelFilter>('all');
   const [logKeyword, setLogKeyword] = useState('');
-  const liveSpeed = useSyncExternalStore(runtimeSpeed.subscribe, runtimeSpeed.getSnapshot);
+  const [copiedKey, setCopiedKey] = useState('');
+  const liveSpeed = useSyncExternalStore(runtimeSpeed.subscribe, runtimeSpeed.getSnapshot, runtimeSpeed.getSnapshot);
+
+  const handleCopy = (key: string, text: string, label: string) => {
+    onCopy(text, label);
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey((cur) => (cur === key ? '' : cur)), 1500);
+  };
 
   useEffect(() => {
     if (state.status !== 'ready' && state.status !== 'starting') return;
@@ -58,14 +81,20 @@ export default function ServerView({
   useEffect(() => {
     if (state.status !== 'ready' && state.status !== 'starting') {
       setStats(null);
+      setSlots([]);
       return;
     }
-    if (typeof window.llama?.serverStats !== 'function') return;
     let active = true;
     const poll = async () => {
       try {
-        const next = await window.llama.serverStats();
-        if (active) setStats(next);
+        if (typeof window.llama?.serverStats === 'function') {
+          const next = await window.llama.serverStats();
+          if (active) setStats(next);
+        }
+        if (state.status === 'ready' && typeof window.llama?.serverSlots === 'function') {
+          const nextSlots = await window.llama.serverSlots();
+          if (active) setSlots(nextSlots);
+        }
       } catch {}
     };
     void poll();
@@ -92,8 +121,71 @@ export default function ServerView({
                 ? '正在准备服务'
                 : '';
 
+  const instanceEntries = Object.entries(pool?.instances || {});
+  const launchablePresets = presets.filter((item) => {
+    const existing = pool?.instances?.[item.id];
+    return !existing || (existing.status !== 'ready' && existing.status !== 'starting');
+  });
+
   return (
     <>
+      {(instanceEntries.length > 0 || presets.length > 1) && (
+        <div className="s-instance-bar">
+          <div className="s-instance-tabs">
+            {instanceEntries.map(([id, st]) => {
+              const stInfo = serviceStatus(st);
+              const name = st.preset?.name || presets.find((p) => p.id === id)?.name || id;
+              const port = st.preset?.port;
+              const isActive = pool?.activeId === id;
+              return (
+                <div key={id} className={`s-preset ${isActive ? 'active' : ''}`}>
+                  <button type="button" onClick={() => onSelectInstance?.(id)}>
+                    <span className={`s-inst-dot ${stInfo.className}`} />
+                    {name}
+                    {port ? ` :${port}` : ''}
+                  </button>
+                  {(st.status === 'ready' || st.status === 'starting') && (
+                    <button
+                      type="button"
+                      className="s-preset-remove"
+                      title={t.common.stop}
+                      aria-label={`${t.common.stop} ${name}`}
+                      onClick={() => onStop(id)}
+                    >
+                      <UiIcon name="close" size={12} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="s-instance-actions">
+            {onStartPreset && launchablePresets.length > 0 && (
+              <select
+                aria-label="并行启动其他预设"
+                value=""
+                onChange={(event) => {
+                  const target = launchablePresets.find((p) => p.id === event.target.value);
+                  if (target) onStartPreset(target);
+                }}
+              >
+                <option value="">+ 并行启动其他预设…</option>
+                {launchablePresets.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} (:{item.port})
+                  </option>
+                ))}
+              </select>
+            )}
+            {(pool?.runningCount || 0) > 1 && onStopAll && (
+              <button type="button" className="danger" onClick={onStopAll}>
+                <UiIcon name="stop" size={13} />
+                全部停止 ({pool?.runningCount})
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <section className={`s-card s-server ${status.className}`}>
         <div className="s-server-top">
           <div className="s-server-state">
@@ -117,43 +209,42 @@ export default function ServerView({
           </div>
           <div className="s-server-actions">
             {state.status === 'ready' && (
-              <button className="s-webui primary" onClick={onOpenWebUI}>
-                <UiIcon name="external" size={14} />
-                打开 WebUI
+              <button type="button" className="s-webui s-icon-btn primary" title={t.common.openWebUI} aria-label={t.common.openWebUI} onClick={onOpenWebUI}>
+                <UiIcon name="external" size={16} />
               </button>
             )}
             {(state.status === 'ready' || state.status === 'failed') && (
-              <button onClick={onRestart}>
-                <UiIcon name="refresh" size={14} />
-                重启
+              <button type="button" className="s-icon-btn" title={t.common.restart} aria-label={t.common.restart} onClick={onRestart}>
+                <UiIcon name="refresh" size={16} />
               </button>
             )}
             {state.status === 'ready' || state.status === 'starting' || Boolean(state.pid) ? (
-              <button className="danger" disabled={state.phase === 'stopping'} onClick={onStop}>
-                <UiIcon name="stop" size={14} />
-                停止服务
+              <button type="button" className="s-icon-btn danger" disabled={state.phase === 'stopping'} title={t.common.stop} aria-label={t.common.stop} onClick={() => onStop()}>
+                <UiIcon name="stop" size={16} />
               </button>
             ) : (
-              <button className="primary" onClick={onStart}>
-                <UiIcon name="play" size={14} />
-                启动服务
+              <button type="button" className="s-icon-btn primary" title={t.common.start} aria-label={t.common.start} onClick={onStart}>
+                <UiIcon name="play" size={16} />
               </button>
             )}
           </div>
         </div>
         {state.status === 'ready' && (
           <div className="s-connect-bar">
-            <span className="s-connect-label">快捷接入</span>
-            <button onClick={() => onCopy(apiEndpoint, 'OpenAI API 地址')}><UiIcon name="copy" size={13} />API 地址</button>
-            <button onClick={() => onCopy(curl, 'cURL 示例')}><UiIcon name="copy" size={13} />cURL</button>
-            <button onClick={() => onCopy(pythonSnippet, 'Python SDK 示例')}><UiIcon name="copy" size={13} />Python SDK</button>
-            <button onClick={() => onCopy(clientConfigSnippet, '客户端接入配置 JSON')}><UiIcon name="copy" size={13} />客户端 JSON</button>
-            {state.command && <button onClick={() => onCopy(state.command!, '启动命令')}><UiIcon name="copy" size={13} />启动命令</button>}
+            <span className="s-connect-label">{t.server.quickConnect}</span>
+            <button className={copiedKey === 'api' ? 'is-copied' : ''} onClick={() => handleCopy('api', apiEndpoint, t.server.apiUrl)}><UiIcon name={copiedKey === 'api' ? 'check' : 'copy'} size={13} />{t.server.apiUrl}</button>
+            <button className={copiedKey === 'curl' ? 'is-copied' : ''} onClick={() => handleCopy('curl', curl, 'cURL')}><UiIcon name={copiedKey === 'curl' ? 'check' : 'copy'} size={13} />cURL</button>
+            <button className={copiedKey === 'py' ? 'is-copied' : ''} onClick={() => handleCopy('py', pythonSnippet, t.server.pythonSdk)}><UiIcon name={copiedKey === 'py' ? 'check' : 'copy'} size={13} />{t.server.pythonSdk}</button>
+            <button className={copiedKey === 'json' ? 'is-copied' : ''} onClick={() => handleCopy('json', clientConfigSnippet, t.server.clientJson)}><UiIcon name={copiedKey === 'json' ? 'check' : 'copy'} size={13} />{t.server.clientJson}</button>
+            <button className={copiedKey === 'cherry' ? 'is-copied' : ''} onClick={() => handleCopy('cherry', cherrySnippet, 'Cherry Studio / Open WebUI')}><UiIcon name={copiedKey === 'cherry' ? 'check' : 'copy'} size={13} />Cherry / OpenWebUI</button>
+            <button className={copiedKey === 'continue' ? 'is-copied' : ''} onClick={() => handleCopy('continue', continueSnippet, 'Continue.dev YAML')}><UiIcon name={copiedKey === 'continue' ? 'check' : 'copy'} size={13} />Continue.dev</button>
+            <button className={copiedKey === 'cline' ? 'is-copied' : ''} onClick={() => handleCopy('cline', clineSnippet, 'Cline / Roo Code')}><UiIcon name={copiedKey === 'cline' ? 'check' : 'copy'} size={13} />Cline</button>
+            {state.command && <button className={copiedKey === 'cmd' ? 'is-copied' : ''} onClick={() => handleCopy('cmd', state.command!, t.server.launchCmd)}><UiIcon name={copiedKey === 'cmd' ? 'check' : 'copy'} size={13} />{t.server.launchCmd}</button>}
           </div>
         )}
       </section>
 
-      {(stats || liveSpeed.evalTps || liveSpeed.promptTps) && (
+      {(stats || slots.length > 0 || liveSpeed.evalTps || liveSpeed.promptTps) && (
         <section className="s-telemetry-grid" aria-label="实时资源与速度监控">
           {stats && (
             <div className="s-card s-metric-card">
@@ -172,21 +263,46 @@ export default function ServerView({
               {Boolean(stats.memoryMB) && <small>llama-server 进程占用 {formatMB(stats.memoryMB || 0)}</small>}
             </div>
           )}
-          {stats && Boolean(stats.gpuTotalMB) && (
+          {stats &&
+            (stats.gpus?.length
+              ? stats.gpus
+              : stats.gpuTotalMB
+                ? [{ name: stats.gpuName || 'GPU 显存', usedMB: stats.gpuUsedMB || 0, totalMB: stats.gpuTotalMB }]
+                : []
+            ).map((gpu, idx) => (
+              <div key={`${gpu.name}-${idx}`} className="s-card s-metric-card">
+                <div className="s-metric-head">
+                  <span title={gpu.name}>{stats.gpus && stats.gpus.length > 1 ? `GPU ${idx} · ${gpu.name}` : gpu.name}</span>
+                  <strong>
+                    {formatMB(gpu.usedMB)} / {formatMB(gpu.totalMB)}
+                  </strong>
+                </div>
+                <div className="s-progress-track">
+                  <div
+                    className="s-progress-fill secondary"
+                    style={{ width: `${Math.min(100, Math.round((gpu.usedMB / Math.max(1, gpu.totalMB)) * 100))}%` }}
+                  />
+                </div>
+                <small>显存占用 {Math.round((gpu.usedMB / Math.max(1, gpu.totalMB)) * 100)}%</small>
+              </div>
+            ))}
+          {slots.length > 0 && (
             <div className="s-card s-metric-card">
               <div className="s-metric-head">
-                <span title={stats.gpuName}>{stats.gpuName || 'GPU 显存'}</span>
+                <span>并发槽位（/slots）</span>
                 <strong>
-                  {formatMB(stats.gpuUsedMB || 0)} / {formatMB(stats.gpuTotalMB || 0)}
+                  {slots.filter((s) => s.isProcessing).length} / {slots.length} 活跃
                 </strong>
               </div>
               <div className="s-progress-track">
                 <div
-                  className="s-progress-fill secondary"
-                  style={{ width: `${Math.min(100, Math.round(((stats.gpuUsedMB || 0) / Math.max(1, stats.gpuTotalMB || 1)) * 100))}%` }}
+                  className="s-progress-fill"
+                  style={{
+                    width: `${Math.min(100, Math.round((slots.filter((s) => s.isProcessing).length / Math.max(1, slots.length)) * 100))}%`,
+                  }}
                 />
               </div>
-              <small>显存占用 {Math.round(((stats.gpuUsedMB || 0) / Math.max(1, stats.gpuTotalMB || 1)) * 100)}%</small>
+              <small>单槽上下文 {slots[0]?.nCtx ? slots[0].nCtx.toLocaleString() : '—'} tokens</small>
             </div>
           )}
           {(liveSpeed.evalTps || liveSpeed.promptTps) && (
@@ -218,30 +334,30 @@ export default function ServerView({
         <div className="s-console-head">
           <span className="s-section-title">
             <UiIcon name="terminal" size={15} />
-            运行日志
+            {t.server.runtimeLogs}
           </span>
           <span className="s-log-filters">
             <input
               type="search"
               value={logKeyword}
               onChange={(event) => setLogKeyword(event.target.value)}
-              placeholder="过滤日志关键词"
-              aria-label="过滤日志关键词"
+              placeholder={t.server.filterLogs}
+              aria-label={t.server.filterLogs}
             />
             <select
-              aria-label="日志级别筛选"
+              aria-label={t.server.allLevels}
               value={logFilter}
               onChange={(event) => setLogFilter(event.target.value as LogLevelFilter)}
             >
-              <option value="all">全部级别</option>
-              <option value="warn">警告与错误</option>
-              <option value="error">仅错误</option>
+              <option value="all">{t.server.allLevels}</option>
+              <option value="warn">{t.server.warnAndErr}</option>
+              <option value="error">{t.server.errOnly}</option>
             </select>
           </span>
           <span className="s-log-actions">
-            <button onClick={onOpenLogs}><UiIcon name="folder" size={13} />目录</button>
-            <button onClick={onClearLogs}>清屏</button>
-            <button onClick={onClearDiskLogs}><UiIcon name="trash" size={13} />清理磁盘</button>
+            <button type="button" className="s-icon-btn-sm" title={t.server.openDir} aria-label={t.server.openDir} onClick={onOpenLogs}><UiIcon name="folder" size={14} /></button>
+            <button type="button" className="s-icon-btn-sm" title={t.server.clearScreen} aria-label={t.server.clearScreen} onClick={onClearLogs}><UiIcon name="close" size={14} /></button>
+            <button type="button" className="s-icon-btn-sm" title={t.server.clearDisk} aria-label={t.server.clearDisk} onClick={onClearDiskLogs}><UiIcon name="trash" size={14} /></button>
           </span>
         </div>
         <RuntimeLogs fallback={state.message} filter={logFilter} keyword={logKeyword} />

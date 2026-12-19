@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Model, Preset, ServerState } from './types';
+import type { BenchmarkRecord, Model, Preset, ServerState } from './types';
 import UiIcon from './UiIcon';
+import MarkdownView from './MarkdownView';
 import { toastStore } from './toast-store';
+import { useI18n } from './i18n-context';
 
 type ChatMessage = {
   id: string;
@@ -13,12 +15,56 @@ type ChatMessage = {
   metrics?: { ttftMs: number; elapsedMs: number; completionTokens: number; tps: number };
 };
 
+type ChatSession = {
+  id: string;
+  title: string;
+  updatedAt: number;
+  model: string;
+  systemPrompt: string;
+  messages: ChatMessage[];
+};
+
+const CHAT_SESSIONS_KEY = 'llamadeck-chat-sessions-v1';
+
+function loadSessions(): ChatSession[] {
+  try {
+    const raw = localStorage.getItem(CHAT_SESSIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((s) => s && typeof s.id === 'string' && Array.isArray(s.messages)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSessions(sessions: ChatSession[]) {
+  try {
+    const sanitized = sessions.slice(0, 20).map((s) => ({
+      ...s,
+      messages: s.messages.slice(-40).map((m) => ({
+        ...m,
+        imageUrl: m.imageUrl && m.imageUrl.length > 120000 ? undefined : m.imageUrl,
+      })),
+    }));
+    localStorage.setItem(CHAT_SESSIONS_KEY, JSON.stringify(sanitized));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 type BenchmarkSummary = {
   rounds: number;
   avgTtftMs: number;
   avgTps: number;
   totalElapsedSec: number;
 };
+
+const builtInPrompts = [
+  { label: '通用助手', value: '你是一个准确、简洁、有条理的本地 AI 助手。' },
+  { label: '代码专家', value: '你是资深软件工程师，请直接给出高质量代码、边界条件与简明解释。' },
+  { label: '中英互译', value: '你是专业翻译，请将中文译为地道英文，或将英文译为流畅中文，只输出译文。' },
+  { label: '精简回答', value: '请用最精炼的要点直接回答，避免冗余客套。' },
+];
 
 const benchmarkPrompts = [
   '用两句话简述大语言模型中 KV Cache 的作用。',
@@ -39,8 +85,14 @@ export default function PlaygroundView({
   onGoLaunch: () => void;
   onStart: () => void;
 }) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [systemPrompt, setSystemPrompt] = useState('');
+  const { t } = useI18n();
+  const [sessions, setSessions] = useState<ChatSession[]>(() => loadSessions());
+  const [sessionId, setSessionId] = useState<string>(() => {
+    const existing = loadSessions();
+    return existing[0]?.id || crypto.randomUUID();
+  });
+  const [messages, setMessages] = useState<ChatMessage[]>(() => loadSessions()[0]?.messages || []);
+  const [systemPrompt, setSystemPrompt] = useState(() => loadSessions()[0]?.systemPrompt || '');
   const [temperature, setTemperature] = useState(() => preset.temperature ?? 0.7);
   const [maxTokens, setMaxTokens] = useState(512);
   const [input, setInput] = useState('');
@@ -48,15 +100,46 @@ export default function PlaygroundView({
   const [streamingId, setStreamingId] = useState('');
   const [benchmarking, setBenchmarking] = useState(false);
   const [benchmarkResult, setBenchmarkResult] = useState<BenchmarkSummary | null>(null);
+  const [benchmarkHistory, setBenchmarkHistory] = useState<BenchmarkRecord[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+  const [serverModels, setServerModels] = useState<string[]>([]);
+  const [selectedServerModel, setSelectedServerModel] = useState('');
   const activeIdRef = useRef('');
   const pendingResolveRef = useRef<((metrics: ChatMessage['metrics'] | null) => void) | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const modelName =
+  const defaultModelName =
     models.find((item) => item.path === preset.modelPath)?.name.replace(/\.gguf$/i, '') ||
     preset.modelPath?.split(/[\\/]/).pop()?.replace(/\.gguf$/i, '') ||
     'local-model';
+  const modelName = selectedServerModel || defaultModelName;
+
+  useEffect(() => {
+    window.llama?.listBenchmarks?.().then(setBenchmarkHistory).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (state.status !== 'ready' || typeof window.llama?.listServerModels !== 'function') {
+      setServerModels([]);
+      setSelectedServerModel('');
+      return;
+    }
+    let active = true;
+    window.llama
+      .listServerModels()
+      .then((list) => {
+        if (!active) return;
+        setServerModels(list);
+        if (list.length && (!selectedServerModel || !list.includes(selectedServerModel))) {
+          setSelectedServerModel(list[0]);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [state.status, state.endpoint]);
 
   useEffect(() => {
     setTemperature(preset.temperature ?? 0.7);
@@ -106,6 +189,76 @@ export default function PlaygroundView({
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
+
+  useEffect(() => {
+    if (!messages.length) return;
+    const firstUser = messages.find((m) => m.role === 'user')?.content?.trim() || '新对话';
+    const title = firstUser.slice(0, 24) + (firstUser.length > 24 ? '…' : '');
+    setSessions((prev) => {
+      const updated: ChatSession = {
+        id: sessionId,
+        title,
+        updatedAt: Date.now(),
+        model: modelName,
+        systemPrompt,
+        messages,
+      };
+      const next = [updated, ...prev.filter((s) => s.id !== sessionId)].slice(0, 20);
+      saveSessions(next);
+      return next;
+    });
+  }, [messages, systemPrompt, sessionId, modelName]);
+
+  const startNewSession = async () => {
+    if (streamingId) await abort();
+    setSessionId(crypto.randomUUID());
+    setMessages([]);
+    setBenchmarkResult(null);
+  };
+
+  const switchSession = async (target: ChatSession) => {
+    if (target.id === sessionId) return;
+    if (streamingId) await abort();
+    setSessionId(target.id);
+    setMessages(target.messages);
+    setSystemPrompt(target.systemPrompt || '');
+    setBenchmarkResult(null);
+  };
+
+  const deleteSession = async (id: string) => {
+    const next = sessions.filter((s) => s.id !== id);
+    setSessions(next);
+    saveSessions(next);
+    if (id === sessionId) {
+      if (streamingId) await abort();
+      if (next[0]) {
+        setSessionId(next[0].id);
+        setMessages(next[0].messages);
+        setSystemPrompt(next[0].systemPrompt || '');
+      } else {
+        setSessionId(crypto.randomUUID());
+        setMessages([]);
+      }
+    }
+  };
+
+  const exportMarkdown = async () => {
+    if (!messages.length) return;
+    const lines = [`# ${modelName} 对话记录`, ''];
+    if (systemPrompt.trim()) lines.push(`> System: ${systemPrompt.trim()}`, '');
+    for (const m of messages) {
+      lines.push(`## ${m.role === 'user' ? 'User' : modelName}`, '', m.content, '');
+      if (m.metrics) {
+        lines.push(`*TTFT: ${m.metrics.ttftMs} ms · ${m.metrics.tps} tok/s · ${(m.metrics.elapsedMs / 1000).toFixed(2)}s*`, '');
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      toastStore.push('已复制完整 Markdown 对话记录。', 'success');
+    } catch {
+      toastStore.push('复制失败，请检查剪贴板权限。', 'error');
+    }
+  };
 
   const attachFile = (file: File | null | undefined) => {
     if (!file || !file.type.startsWith('image/')) return;
@@ -190,7 +343,24 @@ export default function PlaygroundView({
       const avgTtftMs = Math.round(results.reduce((s, r) => s + r.ttftMs, 0) / results.length);
       const avgTps = Number((results.reduce((s, r) => s + r.tps, 0) / results.length).toFixed(1));
       const totalElapsedSec = Number((results.reduce((s, r) => s + r.elapsedMs, 0) / 1000).toFixed(2));
-      setBenchmarkResult({ rounds: results.length, avgTtftMs, avgTps, totalElapsedSec });
+      const summary = { rounds: results.length, avgTtftMs, avgTps, totalElapsedSec };
+      setBenchmarkResult(summary);
+      if (typeof window.llama?.saveBenchmark === 'function') {
+        const record: BenchmarkRecord = {
+          id: crypto.randomUUID(),
+          createdAt: new Date().toISOString(),
+          model: modelName,
+          rounds: summary.rounds,
+          avgTtftMs: summary.avgTtftMs,
+          avgTps: summary.avgTps,
+          totalElapsedSec: summary.totalElapsedSec,
+          contextSize: preset.contextSize,
+          gpuLayers: preset.gpuLayers,
+        };
+        try {
+          setBenchmarkHistory(await window.llama.saveBenchmark(record));
+        } catch {}
+      }
     }
     setBenchmarking(false);
   };
@@ -224,14 +394,14 @@ export default function PlaygroundView({
     return (
       <section className="s-card s-chat-offline">
         <div className="s-chat-offline-icon"><UiIcon name="message" size={24} /></div>
-        <h2>服务尚未就绪</h2>
-        <p>内置测试台直连本机 OpenAI 兼容接口（无需打开浏览器），支持流式对话、视觉图片测试以及 3 轮速度基准测速。</p>
+        <h2>{t.chat.offlineTitle}</h2>
+        <p>{t.chat.offlineDesc}</p>
         <div className="s-settings-buttons">
           <button className="primary" onClick={onStart}>
             <UiIcon name="play" size={14} />
-            立即启动服务
+            {t.chat.startNow}
           </button>
-          <button onClick={onGoLaunch}>前往启动配置</button>
+          <button onClick={onGoLaunch}>{t.chat.goLaunch}</button>
         </div>
       </section>
     );
@@ -243,17 +413,43 @@ export default function PlaygroundView({
         <div>
           <strong className="s-section-title">
             <UiIcon name="message" size={15} />
-            {preset.launchMode === 'router' ? 'Router 多模型服务' : modelName}
+            {serverModels.length > 1 ? (
+              <select
+                className="s-router-model-select"
+                aria-label="选择当前测试模型"
+                value={selectedServerModel}
+                onChange={(event) => setSelectedServerModel(event.target.value)}
+              >
+                {serverModels.map((id) => (
+                  <option key={id} value={id}>{id}</option>
+                ))}
+              </select>
+            ) : (
+              modelName
+            )}
           </strong>
           <small>本机流式测试 · {state.endpoint}</small>
         </div>
         <div className="s-chat-controls">
+          <select
+            className="s-prompt-select"
+            aria-label="System Prompt 模板"
+            value=""
+            onChange={(event) => {
+              if (event.target.value) setSystemPrompt(event.target.value);
+            }}
+          >
+            <option value="">模板…</option>
+            {builtInPrompts.map((tpl) => (
+              <option key={tpl.label} value={tpl.value}>{tpl.label}</option>
+            ))}
+          </select>
           <input
             type="text"
             value={systemPrompt}
             onChange={(event) => setSystemPrompt(event.target.value)}
-            placeholder="可选：System Prompt"
-            aria-label="系统提示词"
+            placeholder={t.chat.sysPromptPlaceholder}
+            aria-label={t.chat.sysPromptPlaceholder}
           />
           <label className="s-chat-param" title="采样温度">
             <span>Temp</span>
@@ -284,13 +480,111 @@ export default function PlaygroundView({
           </label>
           <button type="button" disabled={Boolean(streamingId) || benchmarking} onClick={() => void runBenchmark()}>
             <UiIcon name="activity" size={14} />
-            {benchmarking ? '测速中…' : '3 轮测速'}
+            {benchmarking ? t.chat.benching : t.chat.bench3}
           </button>
-          <button type="button" onClick={() => void clear()} disabled={!messages.length && !streamingId}>
-            清空
+          {benchmarkHistory.length > 0 && (
+            <button type="button" onClick={() => setShowHistory((prev) => !prev)}>
+              {t.chat.compare} ({benchmarkHistory.length})
+            </button>
+          )}
+          <button type="button" className="s-icon-btn-sm" title={t.chat.clearChat} aria-label={t.chat.clearChat} onClick={() => void clear()} disabled={!messages.length && !streamingId}>
+            <UiIcon name="trash" size={14} />
           </button>
         </div>
       </div>
+
+      <div className="s-chat-sessions">
+        <button type="button" className="s-icon-btn-sm" title="新建对话" aria-label="新建对话" onClick={() => void startNewSession()}>
+          <UiIcon name="plus" size={14} />
+        </button>
+        <div className="s-chat-session-list">
+          {sessions.map((s) => (
+            <div key={s.id} className={`s-preset ${s.id === sessionId ? 'active' : ''}`}>
+              <button type="button" title={`${s.title} (${s.model})`} onClick={() => void switchSession(s)}>
+                <span className="s-preset-name">{s.title}</span>
+              </button>
+              <button
+                type="button"
+                className="s-preset-remove"
+                title="删除会话"
+                aria-label={`删除会话 ${s.title}`}
+                onClick={() => void deleteSession(s.id)}
+              >
+                <UiIcon name="close" size={12} />
+              </button>
+            </div>
+          ))}
+          {!sessions.length && <span className="s-chat-session-empty">对话将自动保存至本地历史</span>}
+        </div>
+        {messages.length > 0 && (
+          <button type="button" className="s-icon-btn-sm" title="复制为 Markdown" aria-label="复制为 Markdown" onClick={() => void exportMarkdown()}>
+            <UiIcon name="copy" size={13} />
+          </button>
+        )}
+      </div>
+
+      {showHistory && benchmarkHistory.length > 0 && (
+        <div className="s-bench-history">
+          <div className="s-bench-history-head">
+            <strong>历史测速对比</strong>
+            <button
+              type="button"
+              onClick={async () => {
+                await window.llama?.clearBenchmarks?.();
+                setBenchmarkHistory([]);
+                setShowHistory(false);
+              }}
+            >
+              清空记录
+            </button>
+          </div>
+          <div className="s-bench-bars" aria-label="测速对比柱状图">
+            {(() => {
+              const rows = benchmarkHistory.slice(0, 6);
+              const maxTps = Math.max(1, ...rows.map((r) => r.avgTps || 0));
+              return rows.map((row) => (
+                <div key={`bar-${row.id}`} className="s-bench-bar-row">
+                  <span className="s-bench-bar-label" title={`${row.model} (ctx ${row.contextSize}, gpu ${row.gpuLayers})`}>
+                    {row.model}
+                  </span>
+                  <div className="s-bench-bar-track">
+                    <div
+                      className="s-bench-bar-fill"
+                      style={{ width: `${Math.max(4, Math.round(((row.avgTps || 0) / maxTps) * 100))}%` }}
+                    />
+                  </div>
+                  <strong className="s-bench-bar-val">{row.avgTps} tok/s</strong>
+                  <small className="s-bench-bar-ttft">{row.avgTtftMs}ms</small>
+                </div>
+              ));
+            })()}
+          </div>
+          <div className="s-bench-table-wrap">
+            <table className="s-bench-table">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>模型</th>
+                  <th>上下文 / GPU</th>
+                  <th>平均 TTFT</th>
+                  <th>平均速度</th>
+                </tr>
+              </thead>
+              <tbody>
+                {benchmarkHistory.slice(0, 12).map((row) => (
+                  <tr key={row.id}>
+                    <td>{new Date(row.createdAt).toLocaleTimeString()}</td>
+                    <td title={row.model}>{row.model}</td>
+                    <td>{row.contextSize} / {row.gpuLayers}</td>
+                    <td>{row.avgTtftMs} ms</td>
+                    <td><strong>{row.avgTps} tok/s</strong></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {benchmarkResult && (
         <div className="s-bench-summary" role="status">
@@ -336,13 +630,21 @@ export default function PlaygroundView({
                 <pre>{msg.reasoning}</pre>
               </details>
             )}
-            <div className="s-chat-body">{msg.content || (streamingId === msg.id ? '生成中…' : '')}</div>
+            <div className="s-chat-body">
+              {msg.role === 'assistant' && msg.content ? (
+                <MarkdownView text={msg.content} />
+              ) : (
+                msg.content || (streamingId === msg.id ? '生成中…' : '')
+              )}
+            </div>
             {msg.error && <p className="s-command-error">{msg.error}</p>}
             {msg.metrics && (
               <div className="s-chat-metrics">
-                <span>TTFT {msg.metrics.ttftMs} ms</span>
-                <span>速度 {msg.metrics.tps} tok/s</span>
-                <span>共 {msg.metrics.completionTokens} 块 · {(msg.metrics.elapsedMs / 1000).toFixed(2)}s</span>
+                <span className={`s-metric-pill ${msg.metrics.ttftMs < 400 ? 'cool' : msg.metrics.ttftMs < 1500 ? 'warm' : 'hot'}`}>
+                  TTFT {msg.metrics.ttftMs} ms
+                </span>
+                <span className="s-metric-pill accent">{msg.metrics.tps} tok/s</span>
+                <span className="s-metric-pill">{msg.metrics.completionTokens} 块 · {(msg.metrics.elapsedMs / 1000).toFixed(2)}s</span>
               </div>
             )}
           </article>
@@ -371,13 +673,13 @@ export default function PlaygroundView({
         />
         <button
           type="button"
-          title="附加图片（多模态视觉测试）"
-          aria-label="附加图片"
+          className="s-icon-btn"
+          title={t.chat.attachImage}
+          aria-label={t.chat.attachImage}
           disabled={Boolean(streamingId)}
           onClick={() => fileInputRef.current?.click()}
         >
-          <UiIcon name="plus" size={15} />
-          图片
+          <UiIcon name="plus" size={16} />
         </button>
         <textarea
           rows={2}
@@ -387,7 +689,7 @@ export default function PlaygroundView({
             const imgFile = [...event.clipboardData.files].find((file) => file.type.startsWith('image/'));
             if (imgFile) attachFile(imgFile);
           }}
-          placeholder="输入消息或粘贴图片…（Enter 发送，Shift+Enter 换行）"
+          placeholder={t.chat.inputPlaceholder}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault();
@@ -396,14 +698,12 @@ export default function PlaygroundView({
           }}
         />
         {streamingId ? (
-          <button type="button" className="danger" onClick={() => void abort()}>
-            <UiIcon name="stop" size={14} />
-            停止
+          <button type="button" className="s-icon-btn danger" title={t.common.stop} aria-label={t.common.stop} onClick={() => void abort()}>
+            <UiIcon name="stop" size={16} />
           </button>
         ) : (
-          <button type="button" className="primary" disabled={!input.trim() && !attachedImage} onClick={() => void send()}>
-            <UiIcon name="send" size={14} />
-            发送
+          <button type="button" className="s-icon-btn primary" title={t.chat.send} aria-label={t.chat.send} disabled={!input.trim() && !attachedImage} onClick={() => void send()}>
+            <UiIcon name="send" size={16} />
           </button>
         )}
       </div>

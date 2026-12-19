@@ -4,6 +4,7 @@ import type { Engine, ParameterDefinition, Preset } from './types';
 import UiIcon from './UiIcon';
 import { commonOfficialOptions, parameterGroups, parameterTemplates, type OptionGroupId } from './official-options';
 import { officialViews } from './official-view-state';
+import { useI18n } from './i18n-context';
 
 const structuredFlags = new Set([
   '--model', '--model-draft', '--spec-type', '--ctx-size', '--gpu-layers', '--parallel',
@@ -37,10 +38,11 @@ export default function OfficialParameters({
   preset: Preset;
   onChange: (preset: Preset) => void;
 }) {
+  const { t } = useI18n();
   const [supported, setSupported] = useState<ParameterDefinition[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadedEngineId, setLoadedEngineId] = useState('');
-  const { query, showAll, open } = useSyncExternalStore(officialViews.subscribe, () => officialViews.get(preset.id));
+  const { query, showAll, open } = useSyncExternalStore(officialViews.subscribe, () => officialViews.get(preset.id), () => officialViews.get(preset.id));
   const [groupFilter, setGroupFilter] = useState<'all' | OptionGroupId>('all');
   const setQuery = (query: string) => officialViews.update(preset.id, { query });
   const setShowAll = (showAll: boolean) => officialViews.update(preset.id, { showAll });
@@ -136,10 +138,10 @@ export default function OfficialParameters({
   const enabledCount = Object.entries(normalizedOptions).filter(([flag, item]) => item?.enabled && (!structuredFlags.has(flag) || ['--parallel', '--temp'].includes(flag))).length;
 
   return <section className={`s-card s-official ${open ? 'open' : ''}`}>
-    <button type="button" className="s-official-summary" aria-expanded={open} onClick={() => officialViews.update(preset.id, { open: !open })}><span><b className="s-section-title"><UiIcon name="tune" />官方参数</b><small>默认关闭，按场景模板或分类快速配置</small></span><span className="s-official-badge">{enabledCount} 项已启用</span><UiIcon name="chevron" size={17} /></button>
+    <button type="button" className="s-official-summary" aria-expanded={open} onClick={() => officialViews.update(preset.id, { open: !open })}><span><b className="s-section-title"><UiIcon name="tune" />{t.official.title}</b><small>{t.official.subtitle}</small></span><span className="s-official-badge">{enabledCount} {t.official.enabledSuffix}</span><UiIcon name="chevron" size={17} /></button>
     {open && <div className="s-official-body">
-      <div className="s-template-bar" role="group" aria-label="场景参数模板">
-        <span className="s-template-label"><UiIcon name="sparkles" size={13} />快捷模板</span>
+      <div className="s-template-bar" role="group" aria-label={t.official.quickTemplates}>
+        <span className="s-template-label"><UiIcon name="sparkles" size={13} />{t.official.quickTemplates}</span>
         {parameterTemplates.map((tpl) => (
           <button
             key={tpl.id}
@@ -152,8 +154,8 @@ export default function OfficialParameters({
           </button>
         ))}
       </div>
-      <div className="s-group-tabs" role="tablist" aria-label="参数分类">
-        <button type="button" role="tab" aria-selected={groupFilter === 'all'} className={groupFilter === 'all' ? 'active' : ''} onClick={() => setGroupFilter('all')}>全部</button>
+      <div className="s-group-tabs" role="tablist" aria-label="Categories">
+        <button type="button" role="tab" aria-selected={groupFilter === 'all'} className={groupFilter === 'all' ? 'active' : ''} onClick={() => setGroupFilter('all')}>{t.official.allGroups}</button>
         {parameterGroups.map((group) => (
           <button key={group.id} type="button" role="tab" aria-selected={groupFilter === group.id} className={groupFilter === group.id ? 'active' : ''} onClick={() => setGroupFilter(group.id)}>
             {group.label}
@@ -161,11 +163,11 @@ export default function OfficialParameters({
         ))}
       </div>
       <div className="s-official-toolbar">
-      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索参数名称或旗标" />
-      <label><input type="checkbox" checked={showAll} onChange={(event) => setShowAll(event.target.checked)} /> 显示全部支持参数</label>
-      <button disabled={!engine || loading} onClick={() => void load(true)}>{loading ? '读取中…' : '重新读取 --help'}</button>
+      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.official.searchPlaceholder} />
+      <label><input type="checkbox" checked={showAll} onChange={(event) => setShowAll(event.target.checked)} /> {t.official.showAll}</label>
+      <button disabled={!engine || loading} onClick={() => void load(true)}>{loading ? t.official.reading : t.official.reloadHelp}</button>
     </div>
-    {!engine && <p className="s-param-message">选择引擎后，将根据该版本的 <code>--help</code> 过滤参数。</p>}
+    {!engine && <p className="s-param-message">{t.official.selectEngineHint}</p>}
     {engine && loadedEngineId !== engine.id && loading && <p className="s-param-message">正在读取 {engine.name} 支持的参数，不会阻塞页面操作…</p>}
     {error && <p className="s-param-error">读取失败：{error}</p>}
     {unsupported.length > 0 && <div className="s-param-error" role="alert"><p>当前引擎不支持以下已启用参数，请关闭后再启动：</p>{unsupported.map(([flag, option]) => <button key={flag} onClick={() => onChange({ ...preset, officialArgs: { ...normalizedOptions, [flag]: { ...option, enabled: false } } })}>关闭 {flag}</button>)}</div>}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Model } from './types';
 import UiIcon from './UiIcon';
+import { useI18n } from './i18n-context';
 
 const formatSize = (size: number) =>
   size >= 1073741824 ? `${(size / 1073741824).toFixed(2)} GB` : `${(size / 1048576).toFixed(1)} MB`;
@@ -29,6 +30,7 @@ export default function ModelPicker({
   value: string;
   onChange: (path: string) => void;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
@@ -108,7 +110,7 @@ export default function ModelPicker({
               <span className="s-picker-name-text">{value.split(/[\\/]/).pop() || value}</span>
             </span>
           ) : (
-            <span className="s-picker-placeholder">选择主 GGUF 模型（支持搜索）</span>
+            <span className="s-picker-placeholder">{t.picker.placeholder}</span>
           )}
         </span>
         <UiIcon name="chevron" size={16} />
@@ -122,8 +124,8 @@ export default function ModelPicker({
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索模型名、目录、架构或量化…"
-              aria-label="搜索模型"
+              placeholder={t.picker.searchPlaceholder}
+              aria-label={t.picker.searchPlaceholder}
             />
           </div>
           <div className="s-picker-list">
@@ -137,7 +139,7 @@ export default function ModelPicker({
                   setQuery('');
                 }}
               >
-                <span>清除已选模型</span>
+                <span>{t.picker.clearSelection}</span>
               </button>
             )}
             {filtered.map((model) => {
@@ -175,7 +177,7 @@ export default function ModelPicker({
             })}
             {!filtered.length && (
               <div className="s-picker-empty">
-                {models.length ? '没有匹配的模型，请调整关键词。' : '模型库为空，请先在“模型”页添加目录。'}
+                {models.length ? t.picker.noMatch : t.picker.emptyLibrary}
               </div>
             )}
           </div>
