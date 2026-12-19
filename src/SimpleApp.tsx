@@ -104,6 +104,9 @@ const pathInDirectory = (file: string | undefined, directory: string) => {
 export default function SimpleApp() {
   const [page, setPage] = useState<Page>('launch');
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [appVersion, setAppVersion] = useState('0.5.0');
+  const [hasAppUpdate, setHasAppUpdate] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
     () => localStorage.getItem('llamadesk-sidebar-collapsed') === '1',
   );
@@ -156,6 +159,35 @@ export default function SimpleApp() {
   useEffect(() => {
     contentRef.current?.scrollTo({ top: 0, left: 0 });
   }, [page]);
+
+  useEffect(() => {
+    let active = true;
+    window.llama?.getAppInfo?.().then((info) => {
+      if (active && info?.version) setAppVersion(info.version);
+    }).catch(() => {});
+    const timer = window.setTimeout(() => {
+      window.llama?.checkAppUpdate?.().then((res) => {
+        if (active && res?.hasUpdate) setHasAppUpdate(true);
+      }).catch(() => {});
+    }, 3000);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === '/') {
+        event.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      } else if (event.key === 'Escape' && shortcutsOpen) {
+        setShortcutsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [shortcutsOpen]);
 
   const saveSettings = async (next: Settings) => {
     await window.llama.saveSettings(next);
@@ -497,6 +529,14 @@ export default function SimpleApp() {
       : []),
     { id: 'act-theme', group: '外观', label: theme === 'light' ? t.settings.darkMode : t.settings.lightMode, icon: theme === 'light' ? 'moon' : 'sun', run: toggleTheme },
     { id: 'act-sidebar', group: '外观', label: sidebarCollapsed ? '展开侧栏' : '收起侧栏', icon: 'panel-left', run: toggleSidebar },
+    {
+      id: 'act-shortcuts',
+      group: '帮助',
+      label: '快捷键总览',
+      hint: 'Ctrl+/',
+      icon: 'info',
+      run: () => setShortcutsOpen(true),
+    },
     ...presets.map((item) => ({
       id: `preset-${item.id}`,
       group: '预设',
@@ -534,7 +574,7 @@ export default function SimpleApp() {
             <div className="s-logo-mark" title="LlamaDeck"><UiIcon name="logo" size={18} /></div>
             <div className="s-brand">
               <strong>LLAMA<span>DECK</span></strong>
-              <small>Studio <em className="s-ver-tag">v0.4</em></small>
+              <small>Studio <em className="s-ver-tag">v{appVersion.split('.').slice(0, 2).join('.')}</em></small>
             </div>
             <div className="s-logo-actions">
               <button
@@ -601,6 +641,9 @@ export default function SimpleApp() {
                       )}
                       {id === 'server' && pool.runningCount > 0 && (
                         <span className="s-nav-badge live">{pool.runningCount}</span>
+                      )}
+                      {id === 'settings' && hasAppUpdate && (
+                        <span className="s-nav-dot warning" title="发现 LlamaDeck 新版本" />
                       )}
                     </button>
                   );
@@ -696,7 +739,7 @@ export default function SimpleApp() {
           {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} directories={settings.modelDirectories} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDuplicate={duplicatePreset} onDelete={deletePreset} onSave={savePreset} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} onAddEngine={addEngine} onAddModels={addModels} />}
           {page === 'models' && <ModelsView models={models} loading={modelsLoading} query={query} directories={settings.modelDirectories} modelMeta={settings.modelMeta} onQuery={setQuery} onAddDirectory={addModels} onScan={() => scan(settings.modelDirectories, settings.favorites, settings.recentModels || [])} onRemoveDirectory={removeModels} onUse={useModelAsset} onToggleFavorite={toggleFavorite} onUpdateMeta={updateModelMeta} onCheck={(model) => window.llama.checkModel(model.path)} />}
           {page === 'server' && <ServerView state={state} pool={pool} preset={state.preset || preset} presets={presets} models={models} apiEndpoint={apiEndpoint} onStart={start} onStartPreset={startPreset} onStop={stop} onSelectInstance={selectInstance} onStopAll={stopAllInstances} onRestart={restart} onOpenWebUI={openWebUI} onCopy={copyText} onClearLogs={runtimeLogs.clear} onOpenLogs={openLogs} onClearDiskLogs={clearDiskLogs} />}
-          {page === 'chat' && <PlaygroundView state={state} preset={state.preset || preset} models={models} onGoLaunch={() => setPage('launch')} onStart={start} />}
+          {page === 'chat' && <PlaygroundView state={state} pool={pool} preset={state.preset || preset} models={models} onGoLaunch={() => setPage('launch')} onStart={start} />}
           {page === 'monitor' && <MonitorView state={state} />}
           {page === 'settings' && (
             <SettingsView
@@ -752,6 +795,36 @@ export default function SimpleApp() {
           </div>
         </section>
         <CommandPalette open={paletteOpen} actions={paletteActions} onClose={() => setPaletteOpen(false)} />
+        {shortcutsOpen && (
+          <div className="s-model-modal" role="dialog" aria-modal="true" aria-label="快捷键总览" onClick={() => setShortcutsOpen(false)}>
+            <section className="s-shortcuts-modal" onClick={(e) => e.stopPropagation()}>
+              <header>
+                <div>
+                  <h2>快捷键总览</h2>
+                  <p>高频操作均可通过键盘快速触达</p>
+                </div>
+                <button type="button" className="s-close" aria-label="关闭快捷键总览" onClick={() => setShortcutsOpen(false)}>
+                  <UiIcon name="close" size={18} />
+                </button>
+              </header>
+              <div className="s-shortcut-list">
+                {[
+                  ['Ctrl + K', '打开全局快捷命令面板（切页 / 切预设 / 切模型 / 启停服务）'],
+                  ['Ctrl + /', '打开或关闭当前快捷键总览'],
+                  ['Enter', '在配置名输入框保存预设 / 在测试台发送消息'],
+                  ['Shift + Enter', '在对话测试台输入框中换行'],
+                  ['Ctrl + V', '在对话测试台直接粘贴剪贴板图片（多模态）'],
+                  ['Esc', '关闭当前弹窗、下拉选单或命令面板'],
+                ].map(([keys, desc]) => (
+                  <div key={keys} className="s-shortcut-row">
+                    <span>{desc}</span>
+                    <kbd>{keys}</kbd>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
         <ConfirmDialog />
         <ToastContainer />
       </main>

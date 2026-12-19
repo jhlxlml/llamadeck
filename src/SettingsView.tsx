@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { Diagnostic, Engine, Language, Preset, Settings, ThemeColor } from './types';
-import UiIcon from './UiIcon';
+import type { AppInfo, AppUpdateInfo, Diagnostic, Engine, Language, Preset, Settings, ThemeColor } from './types';
+import UiIcon, { type UiIconName } from './UiIcon';
 import { useI18n } from './i18n-context';
+
+type SettingsTab = 'general' | 'paths' | 'diagnostics' | 'data' | 'about';
 
 const colors: { id: ThemeColor; label: string; color: string; soft: string }[] = [
   { id: 'violet', label: '紫罗兰', color: '#6366f1', soft: '#eef2ff' },
@@ -11,10 +13,90 @@ const colors: { id: ThemeColor; label: string; color: string; soft: string }[] =
   { id: 'amber', label: '琥珀金', color: '#d97706', soft: '#fffbeb' },
 ];
 
-type SettingsViewProps = { settings: Settings; engines: Engine[]; presets: Preset[]; theme: 'light' | 'dark'; themeColor: ThemeColor; onThemeToggle: () => void; onThemeColor: (color: ThemeColor) => void; onLanguageChange: (language: Language) => void; onToggleMinimizeToTray: (enabled: boolean) => void; onToggleAutoRestart: (enabled: boolean) => void; onToggleDesktopNotifications: (enabled: boolean) => void; onChangeGpuTempAlert: (tempC: number) => void; onChangeAutoStart: (presetId: string) => void; onAddEngine: () => void; onRegisterEngine?: (engine: Engine) => void; onRemoveEngine: (engine: Engine) => void; onAddModels: () => void; onRemoveModels: (directory: string) => void; onExportSettings: () => void; onImportSettings: () => void; onExportWorkspace: () => void; onImportWorkspace: () => void; onOpenReleasePage: () => void; onRestoreBackup: () => void; onResetSettings: () => void };
+type SettingsViewProps = {
+  settings: Settings;
+  engines: Engine[];
+  presets: Preset[];
+  theme: 'light' | 'dark';
+  themeColor: ThemeColor;
+  initialTab?: SettingsTab;
+  onThemeToggle: () => void;
+  onThemeColor: (color: ThemeColor) => void;
+  onLanguageChange: (language: Language) => void;
+  onToggleMinimizeToTray: (enabled: boolean) => void;
+  onToggleAutoRestart: (enabled: boolean) => void;
+  onToggleDesktopNotifications: (enabled: boolean) => void;
+  onChangeGpuTempAlert: (tempC: number) => void;
+  onChangeAutoStart: (presetId: string) => void;
+  onAddEngine: () => void;
+  onRegisterEngine?: (engine: Engine) => void;
+  onRemoveEngine: (engine: Engine) => void;
+  onAddModels: () => void;
+  onRemoveModels: (directory: string) => void;
+  onExportSettings: () => void;
+  onImportSettings: () => void;
+  onExportWorkspace: () => void;
+  onImportWorkspace: () => void;
+  onOpenReleasePage: () => void;
+  onRestoreBackup: () => void;
+  onResetSettings: () => void;
+};
 
-export default function SettingsView({ settings, engines, presets, theme, themeColor, onThemeToggle, onThemeColor, onLanguageChange, onToggleMinimizeToTray, onToggleAutoRestart, onToggleDesktopNotifications, onChangeGpuTempAlert, onChangeAutoStart, onAddEngine, onRegisterEngine, onRemoveEngine, onAddModels, onRemoveModels, onExportSettings, onImportSettings, onExportWorkspace, onImportWorkspace, onOpenReleasePage, onRestoreBackup, onResetSettings }: SettingsViewProps) {
+function SettingToggleRow({
+  title,
+  desc,
+  checked,
+  onChange,
+}: {
+  title: string;
+  desc?: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="s-setting-row">
+      <div className="s-setting-row-text">
+        <strong>{title}</strong>
+        {desc && <small>{desc}</small>}
+      </div>
+      <label className="s-param-switch">
+        <input type="checkbox" aria-label={title} checked={checked} onChange={(event) => onChange(event.target.checked)} />
+        <span aria-hidden="true" />
+      </label>
+    </div>
+  );
+}
+
+export default function SettingsView({
+  settings,
+  engines,
+  presets,
+  theme,
+  themeColor,
+  initialTab = 'general',
+  onThemeToggle,
+  onThemeColor,
+  onLanguageChange,
+  onToggleMinimizeToTray,
+  onToggleAutoRestart,
+  onToggleDesktopNotifications,
+  onChangeGpuTempAlert,
+  onChangeAutoStart,
+  onAddEngine,
+  onRegisterEngine,
+  onRemoveEngine,
+  onAddModels,
+  onRemoveModels,
+  onExportSettings,
+  onImportSettings,
+  onExportWorkspace,
+  onImportWorkspace,
+  onOpenReleasePage,
+  onRestoreBackup,
+  onResetSettings,
+}: SettingsViewProps) {
   const { t } = useI18n();
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [diagLoading, setDiagLoading] = useState(false);
   const [releaseInfo, setReleaseInfo] = useState<{ tag: string; url: string; publishedAt: string; assets?: { name: string; url: string; sizeMB: number }[] } | null>(null);
@@ -22,6 +104,21 @@ export default function SettingsView({ settings, engines, presets, theme, themeC
   const [downloadingAsset, setDownloadingAsset] = useState('');
   const [releaseError, setReleaseError] = useState('');
   const [loginAutoStart, setLoginAutoStart] = useState(false);
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateError, setUpdateError] = useState('');
+
+  useEffect(() => {
+    window.llama?.getLoginAutoStart?.().then(setLoginAutoStart).catch(() => {});
+    window.llama?.getAppInfo?.().then(setAppInfo).catch(() => {});
+  }, []);
+
+  const toggleLoginAutoStart = async (enabled: boolean) => {
+    if (typeof window.llama?.setLoginAutoStart !== 'function') return;
+    const actual = await window.llama.setLoginAutoStart(enabled);
+    setLoginAutoStart(actual);
+  };
 
   const downloadAsset = async (asset: { name: string; url: string }) => {
     if (typeof window.llama?.downloadEngineRelease !== 'function') return;
@@ -37,16 +134,6 @@ export default function SettingsView({ settings, engines, presets, theme, themeC
     }
   };
 
-  useEffect(() => {
-    window.llama?.getLoginAutoStart?.().then(setLoginAutoStart).catch(() => {});
-  }, []);
-
-  const toggleLoginAutoStart = async (enabled: boolean) => {
-    if (typeof window.llama?.setLoginAutoStart !== 'function') return;
-    const actual = await window.llama.setLoginAutoStart(enabled);
-    setLoginAutoStart(actual);
-  };
-
   const checkRelease = async () => {
     if (typeof window.llama?.checkEngineRelease !== 'function') return;
     setReleaseChecking(true);
@@ -57,6 +144,25 @@ export default function SettingsView({ settings, engines, presets, theme, themeC
       setReleaseError(String(error));
     } finally {
       setReleaseChecking(false);
+    }
+  };
+
+  const checkAppUpdate = async () => {
+    if (typeof window.llama?.checkAppUpdate !== 'function') return;
+    setUpdateChecking(true);
+    setUpdateError('');
+    try {
+      setUpdateInfo(await window.llama.checkAppUpdate());
+    } catch (error) {
+      setUpdateError(String(error));
+    } finally {
+      setUpdateChecking(false);
+    }
+  };
+
+  const openExternal = (url: string) => {
+    if (typeof window.llama?.openExternalUrl === 'function') {
+      void window.llama.openExternalUrl(url);
     }
   };
 
@@ -75,166 +181,403 @@ export default function SettingsView({ settings, engines, presets, theme, themeC
     await window.llama.exportDiagnostics(diagnostics);
   };
 
-  return <div className="s-settings">
-    <section className="s-card s-theme-card">
-      <div className="s-theme-heading"><div><h2 className="s-section-title"><UiIcon name="palette" />{t.settings.appearanceTitle}</h2><p>{t.settings.appearanceDesc}</p></div></div>
-      <div className="s-theme-options">
-        <button className={`s-theme-option s-theme-mode-option ${theme === 'dark' ? 'active' : ''}`} style={{ '--theme-accent': 'var(--accent)', '--theme-soft': 'var(--accent-soft)' } as React.CSSProperties} onClick={onThemeToggle} aria-pressed={theme === 'dark'} title={t.settings.darkMode}><UiIcon name={theme === 'light' ? 'moon' : 'sun'} size={15} /><b>{theme === 'light' ? t.settings.lightMode : t.settings.darkMode}</b>{theme === 'dark' && <UiIcon name="check" size={14} />}</button>
-        {colors.map((item) => <button key={item.id} className={`s-theme-option ${themeColor === item.id ? 'active' : ''}`} style={{ '--theme-accent': item.color, '--theme-soft': item.soft } as React.CSSProperties} onClick={() => onThemeColor(item.id)} aria-pressed={themeColor === item.id}><span className="s-theme-swatch" /><b>{item.label}</b>{themeColor === item.id && <UiIcon name="check" size={14} />}</button>)}
-      </div>
-      <label className="s-tray-toggle">
-        <input
-          type="checkbox"
-          checked={Boolean(settings.minimizeToTray)}
-          onChange={(event) => onToggleMinimizeToTray(event.target.checked)}
-        />
-        <span>{t.settings.minimizeToTray}</span>
-      </label>
-      <label className="s-tray-toggle">
-        <input
-          type="checkbox"
-          checked={loginAutoStart}
-          onChange={(event) => void toggleLoginAutoStart(event.target.checked)}
-        />
-        <span>{t.settings.loginAutoStart}</span>
-      </label>
-      <label className="s-tray-toggle">
-        <input
-          type="checkbox"
-          checked={Boolean(settings.autoRestartOnCrash)}
-          onChange={(event) => onToggleAutoRestart(event.target.checked)}
-        />
-        <span>{t.settings.autoRestartOnCrash}</span>
-      </label>
-      <label className="s-tray-toggle">
-        <input
-          type="checkbox"
-          checked={settings.desktopNotifications !== false}
-          onChange={(event) => onToggleDesktopNotifications(event.target.checked)}
-        />
-        <span>{t.settings.desktopNotifications}</span>
-      </label>
-      <div className="s-autostart-row">
-        <span>{t.settings.gpuTempAlert}</span>
-        <select
-          aria-label={t.settings.gpuTempAlert}
-          value={String(settings.gpuTempAlertC ?? 85)}
-          onChange={(event) => onChangeGpuTempAlert(Number(event.target.value))}
-        >
-          <option value="0">{t.settings.gpuTempAlertOff}</option>
-          <option value="75">75 °C</option>
-          <option value="80">80 °C</option>
-          <option value="85">85 °C</option>
-          <option value="90">90 °C</option>
-          <option value="95">95 °C</option>
-        </select>
-      </div>
-      <div className="s-autostart-row">
-        <span>{t.settings.autoStartPreset}</span>
-        <select
-          aria-label={t.settings.autoStartPreset}
-          value={settings.autoStartPresetId || ''}
-          onChange={(event) => onChangeAutoStart(event.target.value)}
-        >
-          <option value="">{t.settings.autoStartOff}</option>
-          {presets.map((item) => (
-            <option key={item.id} value={item.id}>{item.name}</option>
-          ))}
-        </select>
-      </div>
-      <div className="s-autostart-row">
-        <span>{t.settings.languageLabel}</span>
-        <select
-          aria-label={t.settings.languageLabel}
-          value={settings.language || 'zh-CN'}
-          onChange={(event) => onLanguageChange(event.target.value as Language)}
-        >
-          <option value="zh-CN">简体中文</option>
-          <option value="en">English</option>
-        </select>
-      </div>
-    </section>
-    <section className="s-card s-directory-card">
-      <div className="s-section-heading">
-        <h2 className="s-section-title"><UiIcon name="engine" />{t.settings.engineDirTitle}</h2>
-        <div className="s-settings-buttons">
-          <button type="button" className="s-inline-link" disabled={releaseChecking} onClick={() => void checkRelease()}>
-            <UiIcon name="refresh" size={13} />
-            {releaseChecking ? t.common.checking : t.settings.checkUpdate}
+  const navItems: { id: SettingsTab; icon: UiIconName; label: string; badge?: string; dot?: boolean }[] = [
+    { id: 'general', icon: 'palette', label: t.settings.tabGeneral },
+    { id: 'paths', icon: 'folder', label: t.settings.tabPaths, badge: String(engines.length + settings.modelDirectories.length) },
+    { id: 'diagnostics', icon: 'activity', label: t.settings.tabDiagnostics },
+    { id: 'data', icon: 'transfer', label: t.settings.tabData },
+    { id: 'about', icon: 'info', label: t.settings.tabAbout, dot: Boolean(updateInfo?.hasUpdate) },
+  ];
+
+  const versionText = appInfo?.version ? `v${appInfo.version}` : 'v0.5.0';
+
+  return (
+    <div className="s-settings-shell">
+      <nav className="s-settings-nav" role="tablist" aria-label="设置分类">
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            className={`s-settings-nav-item ${tab === item.id ? 'active' : ''}`}
+            onClick={() => setTab(item.id)}
+          >
+            <UiIcon name={item.icon} size={15} />
+            <span className="s-settings-nav-label">{item.label}</span>
+            {item.badge && <span className="s-nav-badge">{item.badge}</span>}
+            {item.dot && <span className="s-preset-dot" aria-label="有可用更新" />}
           </button>
-          <button className="s-inline-link" onClick={onOpenReleasePage} title="llama.cpp GitHub Releases">
-            {t.settings.releasePage}<UiIcon name="external" size={13} />
-          </button>
-        </div>
-      </div>
-      {releaseInfo && (
-        <div className="s-release-box" role="status">
-          <div className="s-release-banner">
-            <span>Latest: <strong>{releaseInfo.tag}</strong>{releaseInfo.publishedAt ? ` · ${new Date(releaseInfo.publishedAt).toLocaleDateString()}` : ''}</span>
-            <button type="button" onClick={onOpenReleasePage}>{t.settings.releasePage}</button>
-          </div>
-          {Boolean(releaseInfo.assets?.length) && (
-            <div className="s-release-assets">
-              {releaseInfo.assets!.map((asset) => (
-                <div key={asset.name} className="s-release-asset-row">
-                  <span title={asset.name}>{asset.name}</span>
-                  <small>{asset.sizeMB} MB</small>
+        ))}
+      </nav>
+
+      <div className="s-settings-pane">
+        {tab === 'general' && (
+          <>
+            <section className="s-card s-settings-section">
+              <div className="s-settings-head">
+                <h2 className="s-section-title"><UiIcon name="palette" />{t.settings.appearanceTitle}</h2>
+                <p>{t.settings.appearanceDesc}</p>
+              </div>
+              <div className="s-theme-options">
+                <button
+                  type="button"
+                  className={`s-theme-option s-theme-mode-option ${theme === 'dark' ? 'active' : ''}`}
+                  style={{ '--theme-accent': 'var(--accent)', '--theme-soft': 'var(--accent-soft)' } as React.CSSProperties}
+                  onClick={onThemeToggle}
+                  aria-pressed={theme === 'dark'}
+                  title={t.settings.darkMode}
+                >
+                  <UiIcon name={theme === 'light' ? 'moon' : 'sun'} size={15} />
+                  <b>{theme === 'light' ? t.settings.lightMode : t.settings.darkMode}</b>
+                  {theme === 'dark' && <UiIcon name="check" size={14} />}
+                </button>
+                {colors.map((item) => (
                   <button
+                    key={item.id}
                     type="button"
-                    disabled={Boolean(downloadingAsset)}
-                    onClick={() => void downloadAsset(asset)}
+                    className={`s-theme-option ${themeColor === item.id ? 'active' : ''}`}
+                    style={{ '--theme-accent': item.color, '--theme-soft': item.soft } as React.CSSProperties}
+                    onClick={() => onThemeColor(item.id)}
+                    aria-pressed={themeColor === item.id}
                   >
-                    {downloadingAsset === asset.name ? '下载解压中…' : '下载并注册'}
+                    <span className="s-theme-swatch" />
+                    <b>{item.label}</b>
+                    {themeColor === item.id && <UiIcon name="check" size={14} />}
+                  </button>
+                ))}
+              </div>
+              <div className="s-setting-list">
+                <div className="s-setting-row">
+                  <div className="s-setting-row-text">
+                    <strong>{t.settings.languageLabel}</strong>
+                  </div>
+                  <select
+                    aria-label={t.settings.languageLabel}
+                    value={settings.language || 'zh-CN'}
+                    onChange={(event) => onLanguageChange(event.target.value as Language)}
+                  >
+                    <option value="zh-CN">简体中文</option>
+                    <option value="en">English</option>
+                  </select>
+                </div>
+                <div className="s-setting-row">
+                  <div className="s-setting-row-text">
+                    <strong>{t.settings.autoStartPreset}</strong>
+                  </div>
+                  <select
+                    aria-label={t.settings.autoStartPreset}
+                    value={settings.autoStartPresetId || ''}
+                    onChange={(event) => onChangeAutoStart(event.target.value)}
+                  >
+                    <option value="">{t.settings.autoStartOff}</option>
+                    {presets.map((item) => (
+                      <option key={item.id} value={item.id}>{item.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </section>
+
+            <section className="s-card s-settings-section">
+              <div className="s-settings-head">
+                <h2 className="s-section-title"><UiIcon name="shield" />{t.settings.behaviorTitle}</h2>
+                <p>{t.settings.behaviorDesc}</p>
+              </div>
+              <div className="s-setting-list">
+                <SettingToggleRow
+                  title={t.settings.minimizeToTray}
+                  checked={Boolean(settings.minimizeToTray)}
+                  onChange={onToggleMinimizeToTray}
+                />
+                <SettingToggleRow
+                  title={t.settings.loginAutoStart}
+                  checked={loginAutoStart}
+                  onChange={(enabled) => void toggleLoginAutoStart(enabled)}
+                />
+                <SettingToggleRow
+                  title={t.settings.autoRestartOnCrash}
+                  checked={Boolean(settings.autoRestartOnCrash)}
+                  onChange={onToggleAutoRestart}
+                />
+                <SettingToggleRow
+                  title={t.settings.desktopNotifications}
+                  checked={settings.desktopNotifications !== false}
+                  onChange={onToggleDesktopNotifications}
+                />
+                <div className="s-setting-row">
+                  <div className="s-setting-row-text">
+                    <strong>{t.settings.gpuTempAlert}</strong>
+                  </div>
+                  <select
+                    aria-label={t.settings.gpuTempAlert}
+                    value={String(settings.gpuTempAlertC ?? 85)}
+                    onChange={(event) => onChangeGpuTempAlert(Number(event.target.value))}
+                  >
+                    <option value="0">{t.settings.gpuTempAlertOff}</option>
+                    <option value="75">75 °C</option>
+                    <option value="80">80 °C</option>
+                    <option value="85">85 °C</option>
+                    <option value="90">90 °C</option>
+                    <option value="95">95 °C</option>
+                  </select>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+
+        {tab === 'paths' && (
+          <>
+            <section className="s-card s-directory-card">
+              <div className="s-section-heading">
+                <h2 className="s-section-title"><UiIcon name="engine" />{t.settings.engineDirTitle}</h2>
+                <div className="s-settings-buttons">
+                  <button type="button" className="s-inline-link" disabled={releaseChecking} onClick={() => void checkRelease()}>
+                    <UiIcon name="refresh" size={13} />
+                    {releaseChecking ? t.common.checking : t.settings.checkUpdate}
+                  </button>
+                  <button type="button" className="s-inline-link" onClick={onOpenReleasePage} title="llama.cpp GitHub Releases">
+                    {t.settings.releasePage}<UiIcon name="external" size={13} />
+                  </button>
+                  <button type="button" className="primary" onClick={onAddEngine}>
+                    <UiIcon name="folder-plus" size={15} />
+                    {t.settings.addEngine}
                   </button>
                 </div>
-              ))}
+              </div>
+              {releaseInfo && (
+                <div className="s-release-box" role="status">
+                  <div className="s-release-banner">
+                    <span>Latest: <strong>{releaseInfo.tag}</strong>{releaseInfo.publishedAt ? ` · ${new Date(releaseInfo.publishedAt).toLocaleDateString()}` : ''}</span>
+                    <button type="button" onClick={onOpenReleasePage}>{t.settings.releasePage}</button>
+                  </div>
+                  {Boolean(releaseInfo.assets?.length) && (
+                    <div className="s-release-assets">
+                      {releaseInfo.assets!.map((asset) => (
+                        <div key={asset.name} className="s-release-asset-row">
+                          <span title={asset.name}>{asset.name}</span>
+                          <small>{asset.sizeMB} MB</small>
+                          <button type="button" disabled={Boolean(downloadingAsset)} onClick={() => void downloadAsset(asset)}>
+                            {downloadingAsset === asset.name ? '下载解压中…' : '下载并注册'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {releaseError && <small className="s-command-error">{releaseError}</small>}
+              <div className="s-directory-list">
+                {engines.map((engine) => (
+                  <div className="s-row" key={engine.id}>
+                    <span>
+                      <b>{engine.name} · {(engine.kind || 'unknown').toUpperCase()}{!engine.valid && ' · Invalid'}</b>
+                      <small title={engine.executablePath || engine.path}>{engine.executablePath || engine.path}</small>
+                      <small title={engine.version || engine.message}>{engine.version || engine.message}</small>
+                    </span>
+                    <button type="button" onClick={() => onRemoveEngine(engine)}>{t.common.remove}</button>
+                  </div>
+                ))}
+                {!engines.length && <p className="s-directory-empty">{t.settings.noEngine}</p>}
+              </div>
+            </section>
+
+            <section className="s-card s-directory-card">
+              <div className="s-section-heading">
+                <h2 className="s-section-title"><UiIcon name="folder" />{t.settings.modelDirTitle}</h2>
+                <button type="button" className="primary" onClick={onAddModels}>
+                  <UiIcon name="folder-plus" size={15} />
+                  {t.settings.addModelDir}
+                </button>
+              </div>
+              <div className="s-directory-list">
+                {settings.modelDirectories.map((directory) => (
+                  <div className="s-row" key={directory}>
+                    <span>
+                      <b title={directory}>{directory.split(/[\\/]/).filter(Boolean).pop() || directory}</b>
+                      <small title={directory}>{directory}</small>
+                    </span>
+                    <button type="button" onClick={() => onRemoveModels(directory)}>{t.common.remove}</button>
+                  </div>
+                ))}
+                {!settings.modelDirectories.length && <p className="s-directory-empty">{t.settings.noModelDir}</p>}
+              </div>
+            </section>
+          </>
+        )}
+
+        {tab === 'diagnostics' && (
+          <section className="s-card s-settings-section">
+            <div className="s-section-heading">
+              <div>
+                <h2 className="s-section-title"><UiIcon name="activity" />{t.settings.diagnosticsTitle}</h2>
+                <p className="s-settings-desc">{t.settings.diagnosticsDesc}</p>
+              </div>
+              <div className="s-settings-buttons">
+                <button type="button" className="primary" disabled={diagLoading} onClick={() => void runDiagnostics()}>
+                  <UiIcon name="refresh" size={14} />
+                  {diagLoading ? t.common.checking : t.settings.runDiagnostics}
+                </button>
+                {diagnostics.length > 0 && (
+                  <button type="button" onClick={() => void exportDiagnostics()}>
+                    {t.settings.exportDiagnostics}
+                  </button>
+                )}
+              </div>
             </div>
-          )}
-        </div>
-      )}
-      {releaseError && <small className="s-command-error">{releaseError}</small>}
-      <button onClick={onAddEngine}><UiIcon name="folder-plus" size={16} />{t.settings.addEngine}</button>
-      <div className="s-directory-list">{engines.map((engine) => <div className="s-row" key={engine.id}><span><b>{engine.name} · {(engine.kind || 'unknown').toUpperCase()}{!engine.valid && ' · Invalid'}</b><small title={engine.executablePath || engine.path}>{engine.executablePath || engine.path}</small><small title={engine.version || engine.message}>{engine.version || engine.message}</small></span><button onClick={() => onRemoveEngine(engine)}>{t.common.remove}</button></div>)}{!engines.length && <p className="s-directory-empty">{t.settings.noEngine}</p>}</div>
-    </section>
-    <section className="s-card s-directory-card">
-      <div className="s-section-heading"><h2 className="s-section-title"><UiIcon name="folder" />{t.settings.modelDirTitle}</h2></div>
-      <button onClick={onAddModels}><UiIcon name="folder-plus" size={16} />{t.settings.addModelDir}</button>
-      <div className="s-directory-list">{settings.modelDirectories.map((directory) => <div className="s-row" key={directory}><span><b title={directory}>{directory.split(/[\\/]/).filter(Boolean).pop() || directory}</b><small title={directory}>{directory}</small></span><button onClick={() => onRemoveModels(directory)}>{t.common.remove}</button></div>)}{!settings.modelDirectories.length && <p className="s-directory-empty">{t.settings.noModelDir}</p>}</div>
-    </section>
-    <section className="s-card s-settings-actions"><h2 className="s-section-title"><UiIcon name="transfer" />{t.settings.migrationTitle}</h2><p>{t.settings.migrationDesc}</p><div className="s-settings-buttons"><button onClick={onExportSettings}>{t.settings.exportSettings}</button><button onClick={onImportSettings}>{t.settings.importSettings}</button><button onClick={onExportWorkspace}>{t.settings.exportWorkspace}</button><button onClick={onImportWorkspace}>{t.settings.importWorkspace}</button></div></section>
-    <section className="s-card s-settings-actions s-settings-full">
-      <h2 className="s-section-title"><UiIcon name="activity" />{t.settings.diagnosticsTitle}</h2>
-      <p>{t.settings.diagnosticsDesc}</p>
-      <div className="s-settings-buttons">
-        <button type="button" disabled={diagLoading} onClick={() => void runDiagnostics()}>
-          <UiIcon name="refresh" size={14} />
-          {diagLoading ? t.common.checking : t.settings.runDiagnostics}
-        </button>
-        {diagnostics.length > 0 && (
-          <button type="button" onClick={() => void exportDiagnostics()}>
-            {t.settings.exportDiagnostics}
-          </button>
+            {diagnostics.length > 0 ? (
+              <div className="s-diag-list">
+                {diagnostics.map((item) => (
+                  <div key={item.name} className={`s-diag-item ${item.level}`}>
+                    <div>
+                      <strong>{item.name}</strong>
+                      <span>{item.detail}</span>
+                      {item.advice && <small>{item.advice}</small>}
+                    </div>
+                    <span className={`s-tag ${item.level === 'ok' ? 'accent' : item.level === 'error' ? 'danger' : ''}`}>
+                      {item.level === 'ok' ? '正常' : item.level === 'warning' ? '提示' : '异常'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="s-directory-empty">点击右上角按钮运行一次本机环境、GPU 驱动与便携目录权限检查。</p>
+            )}
+          </section>
+        )}
+
+        {tab === 'data' && (
+          <>
+            <section className="s-card s-settings-section">
+              <div className="s-settings-head">
+                <h2 className="s-section-title"><UiIcon name="transfer" />{t.settings.migrationTitle}</h2>
+                <p>{t.settings.migrationDesc}</p>
+              </div>
+              <div className="s-settings-buttons">
+                <button type="button" onClick={onExportSettings}>{t.settings.exportSettings}</button>
+                <button type="button" onClick={onImportSettings}>{t.settings.importSettings}</button>
+                <button type="button" onClick={onExportWorkspace}>{t.settings.exportWorkspace}</button>
+                <button type="button" onClick={onImportWorkspace}>{t.settings.importWorkspace}</button>
+              </div>
+            </section>
+
+            <section className="s-card s-settings-section">
+              <div className="s-settings-head">
+                <h2 className="s-section-title"><UiIcon name="wrench" />{t.settings.maintenanceTitle}</h2>
+                <p>{t.settings.maintenanceDesc}</p>
+              </div>
+              <div className="s-settings-buttons">
+                <button type="button" onClick={onRestoreBackup}>{t.settings.restoreBackup}</button>
+                <button type="button" className="danger" onClick={onResetSettings}>{t.settings.resetSettings}</button>
+              </div>
+            </section>
+          </>
+        )}
+
+        {tab === 'about' && (
+          <>
+            <section className="s-card s-about-hero">
+              <div className="s-about-brand">
+                <div className="s-about-mark"><UiIcon name="logo" size={28} /></div>
+                <div className="s-about-meta">
+                  <div className="s-about-title-row">
+                    <h2>LlamaDeck</h2>
+                    <span className="s-tag accent">{versionText}</span>
+                    {appInfo && <span className="s-tag">{appInfo.packaged ? 'Portable' : 'Dev'}</span>}
+                  </div>
+                  <p>{t.settings.aboutDesc}</p>
+                </div>
+              </div>
+              <div className="s-about-actions">
+                <button type="button" className="primary" disabled={updateChecking} onClick={() => void checkAppUpdate()}>
+                  <UiIcon name="refresh" size={14} />
+                  {updateChecking ? t.common.checking : t.settings.checkAppUpdate}
+                </button>
+                <button type="button" onClick={() => openExternal(appInfo?.releasesUrl || 'https://github.com/jhlxlml/llamadeck/releases')}>
+                  <UiIcon name="external" size={14} />
+                  {t.settings.openReleases}
+                </button>
+              </div>
+            </section>
+
+            {updateError && (
+              <div className="s-card s-update-banner error" role="alert">
+                <UiIcon name="alert" size={16} />
+                <span>检查更新失败：{updateError}</span>
+              </div>
+            )}
+
+            {updateInfo && (
+              <section className={`s-card s-update-banner ${updateInfo.hasUpdate ? 'has-update' : 'up-to-date'}`} role="status">
+                <div className="s-update-head">
+                  <div className="s-update-title">
+                    <UiIcon name={updateInfo.hasUpdate ? 'sparkles' : 'check'} size={16} />
+                    <strong>
+                      {updateInfo.hasUpdate
+                        ? `${t.settings.updateAvailable}：${updateInfo.tag || `v${updateInfo.latestVersion}`}`
+                        : updateInfo.noReleaseYet
+                          ? `${t.settings.noReleaseYet}（当前 v${updateInfo.currentVersion}）`
+                          : `${t.settings.upToDate}（v${updateInfo.currentVersion}）`}
+                    </strong>
+                    {updateInfo.publishedAt && <small>{new Date(updateInfo.publishedAt).toLocaleDateString()}</small>}
+                  </div>
+                  {updateInfo.hasUpdate && (
+                    <button type="button" className="primary" onClick={() => openExternal(updateInfo.url)}>
+                      <UiIcon name="download" size={14} />
+                      {t.settings.openReleases}
+                    </button>
+                  )}
+                </div>
+                {updateInfo.hasUpdate && updateInfo.notes && (
+                  <pre className="s-update-notes">{updateInfo.notes}</pre>
+                )}
+              </section>
+            )}
+
+            <section className="s-card s-settings-section">
+              <div className="s-section-heading">
+                <h2 className="s-section-title"><UiIcon name="cpu" />{t.settings.runtimeInfo}</h2>
+                <button type="button" onClick={() => void window.llama?.openDataDir?.()}>
+                  <UiIcon name="folder" size={14} />
+                  {t.settings.openDataDir}
+                </button>
+              </div>
+              <dl className="s-sys-dl">
+                <dt>应用版本</dt>
+                <dd>{versionText}</dd>
+                <dt>Electron</dt>
+                <dd>{appInfo?.electron || '—'}</dd>
+                <dt>Chromium</dt>
+                <dd>{appInfo?.chrome || '—'}</dd>
+                <dt>Node.js</dt>
+                <dd>{appInfo?.node || '—'}</dd>
+                <dt>运行平台</dt>
+                <dd>{appInfo?.platform || 'win32 x64'}</dd>
+                <dt>便携数据目录</dt>
+                <dd className="s-mono-ellipsis" title={appInfo?.dataRoot || ''}>{appInfo?.dataRoot || 'LlamaDeck-data'}</dd>
+              </dl>
+            </section>
+
+            <section className="s-card s-settings-section">
+              <div className="s-settings-buttons">
+                <button type="button" onClick={() => openExternal(appInfo?.repoUrl || 'https://github.com/jhlxlml/llamadeck')}>
+                  <UiIcon name="external" size={14} />
+                  {t.settings.openRepo}
+                </button>
+                <button type="button" onClick={() => openExternal(appInfo?.releasesUrl || 'https://github.com/jhlxlml/llamadeck/releases')}>
+                  <UiIcon name="sparkles" size={14} />
+                  {t.settings.openReleases}
+                </button>
+                <button type="button" onClick={() => openExternal('https://github.com/jhlxlml/llamadeck/issues')}>
+                  <UiIcon name="message" size={14} />
+                  {t.settings.reportIssue}
+                </button>
+              </div>
+            </section>
+          </>
         )}
       </div>
-      {diagnostics.length > 0 && (
-        <div className="s-diag-list">
-          {diagnostics.map((item) => (
-            <div key={item.name} className={`s-diag-item ${item.level}`}>
-              <strong>{item.name}</strong>
-              <span>{item.detail}</span>
-              {item.advice && <small>{item.advice}</small>}
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
-    <section className="s-card s-settings-actions">
-      <h2 className="s-section-title"><UiIcon name="wrench" />{t.settings.maintenanceTitle}</h2>
-      <p>{t.settings.maintenanceDesc}</p>
-      <div className="s-settings-buttons">
-        <button type="button" onClick={onRestoreBackup}><UiIcon name="refresh" size={14} />{t.settings.restoreBackup}</button>
-        <button type="button" className="danger" onClick={onResetSettings}><UiIcon name="trash" size={14} />{t.settings.resetSettings}</button>
-      </div>
-    </section>
-  </div>;
+    </div>
+  );
 }

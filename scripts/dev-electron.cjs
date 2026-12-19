@@ -15,13 +15,17 @@ function startDevelopment() {
     const args = ['.', '--disable-gpu', '--in-process-gpu'];
     if (process.argv.includes('--verify')) args.push('--dev-smoke-test');
     const child = spawn(executable, args, launchOptions());
-    child.once('error', error => { console.error(`[dev] 无法启动 Electron：${error.message}`); process.exitCode = 1; });
+    child.once('error', error => { console.error(`[dev] 无法启动 Electron：${error.message}`); process.exit(1); });
     child.once('exit', (code, signal) => {
-      if (code !== 0) console.error(`[dev] Electron 已退出，退出码：${code ?? '无'}，信号：${signal || '无'}。请保留上方完整报错。`);
-      process.exitCode = code === 0 ? 0 : 1;
+      if (code !== 0 && code !== null) console.error(`[dev] Electron 已退出，退出码：${code}，信号：${signal || '无'}。请保留上方完整报错。`);
+      process.exit(code === 0 || code === null ? 0 : 1);
     });
-    process.once('SIGINT', () => { child.kill(); });
-    process.once('SIGTERM', () => { child.kill(); });
+    const shutdown = () => {
+      try { child.kill(); } catch {}
+      process.exit(0);
+    };
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
   } catch (error) {
     console.error(`[dev] Electron 运行时不可用：${error.message}\n请检查 vendor 中的本地运行时或 npm 安装的 Electron 是否完整。`);
     process.exitCode = 1;

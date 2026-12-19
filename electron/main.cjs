@@ -22,7 +22,7 @@ const os = require('os');
 let win;
 let tray;
 let server = { status: 'stopped' };
-let activeChatReq = null;
+const activeChatReqs = new Map();
 let lastLaunchApiKey = '';
 let hasUnsavedChanges = false;
 let lastThermalAlertAt = 0;
@@ -548,6 +548,90 @@ function registerIpc() {
     app.setLoginItemSettings({ openAtLogin: Boolean(openAtLogin) });
     return Boolean(app.getLoginItemSettings().openAtLogin);
   });
+  ipcMain.handle('app:info', () => ({
+    name: app.getName(),
+    version: app.getVersion(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    platform: `${os.platform()} ${os.arch()}`,
+    packaged: app.isPackaged,
+    dataRoot: root(),
+    repoUrl: 'https://github.com/jhlxlml/llamadeck',
+    releasesUrl: 'https://github.com/jhlxlml/llamadeck/releases',
+  }));
+  ipcMain.handle('app:open-data-dir', () => shell.openPath(ensure()));
+  ipcMain.handle('app:open-external', (_event, rawUrl) => {
+    const allowed = [
+      'https://github.com/jhlxlml/llamadeck',
+      'https://github.com/jhlxlml/llamadeck/releases',
+      'https://github.com/jhlxlml/llamadeck/issues',
+      'https://github.com/ggml-org/llama.cpp/releases',
+    ];
+    const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!allowed.some(prefix => url === prefix || url.startsWith(`${prefix}/`))) {
+      throw Error('不支持打开该外部链接');
+    }
+    return shell.openExternal(url);
+  });
+  ipcMain.handle('app:check-update', () => new Promise((resolve, reject) => {
+    const currentVersion = app.getVersion();
+    const parseSemver = v => String(v || '').replace(/^v/i, '').split('.').map(n => Number.parseInt(n, 10) || 0);
+    const isNewer = (latest, current) => {
+      const a = parseSemver(latest), b = parseSemver(current);
+      for (let i = 0; i < 3; i++) {
+        if ((a[i] || 0) > (b[i] || 0)) return true;
+        if ((a[i] || 0) < (b[i] || 0)) return false;
+      }
+      return false;
+    };
+    const req = https.get(
+      'https://api.github.com/repos/jhlxlml/llamadeck/releases/latest',
+      { headers: { 'User-Agent': `LlamaDeck/${currentVersion}`, Accept: 'application/vnd.github+json' }, timeout: 8000 },
+      res => {
+        let raw = '';
+        res.setEncoding('utf8');
+        res.on('data', chunk => { raw += chunk; });
+        res.on('end', () => {
+          if (res.statusCode === 404) {
+            resolve({
+              currentVersion,
+              latestVersion: currentVersion,
+              hasUpdate: false,
+              noReleaseYet: true,
+              url: 'https://github.com/jhlxlml/llamadeck/releases',
+              publishedAt: '',
+              notes: '',
+            });
+            return;
+          }
+          if (res.statusCode !== 200) {
+            reject(Error(`GitHub API 返回状态 ${res.statusCode}`));
+            return;
+          }
+          try {
+            const data = JSON.parse(raw);
+            const tag = String(data.tag_name || '');
+            const latestVersion = tag.replace(/^v/i, '') || currentVersion;
+            resolve({
+              currentVersion,
+              latestVersion,
+              tag: tag || `v${latestVersion}`,
+              hasUpdate: isNewer(latestVersion, currentVersion),
+              noReleaseYet: false,
+              url: String(data.html_url || 'https://github.com/jhlxlml/llamadeck/releases'),
+              publishedAt: String(data.published_at || ''),
+              notes: String(data.body || '').slice(0, 1200),
+            });
+          } catch (error) {
+            reject(error);
+          }
+        });
+      },
+    );
+    req.on('timeout', () => { req.destroy(); reject(Error('连接 GitHub Releases 超时')); });
+    req.on('error', reject);
+  }));
   ipcMain.handle('logs:open', async () => { const directory = path.join(ensure(), 'logs'); fs.mkdirSync(directory, { recursive: true }); return shell.openPath(directory); });
   ipcMain.handle('logs:clear', () => logBuffer.clear());
   ipcMain.handle('server:start', (_event, input) => {
@@ -556,25 +640,28 @@ function registerIpc() {
   });
   ipcMain.handle('server:stop', (_event, id) => {
     watchdog.recordManualStop();
-    if (activeChatReq) { try { activeChatReq.destroy(); } catch {} activeChatReq = null; }
+    for (const req of activeChatReqs.values()) { try { req.destroy(); } catch {} }
+    activeChatReqs.clear();
     return pool.stop(id);
   });
   ipcMain.handle('instances:list', () => pool.snapshot());
   ipcMain.handle('instances:select', (_event, id) => pool.select(id));
   ipcMain.handle('instances:stop-all', () => {
-    if (activeChatReq) { try { activeChatReq.destroy(); } catch {} activeChatReq = null; }
+    for (const req of activeChatReqs.values()) { try { req.destroy(); } catch {} }
+    activeChatReqs.clear();
     return pool.stopAll();
   });
   ipcMain.handle('server:chat-abort', () => {
-    if (activeChatReq) { try { activeChatReq.destroy(); } catch {} activeChatReq = null; }
+    for (const req of activeChatReqs.values()) { try { req.destroy(); } catch {} }
+    activeChatReqs.clear();
     return true;
   });
   ipcMain.handle('server:chat-start', (_event, input) => {
-    if (server.status !== 'ready' || !server.endpoint) throw Error('服务尚未就绪，请先启动模型服务。');
-    if (activeChatReq) { try { activeChatReq.destroy(); } catch {} activeChatReq = null; }
+    const targetState = input?.instanceId ? pool.snapshot().instances[String(input.instanceId)] : server;
+    if (!targetState || targetState.status !== 'ready' || !targetState.endpoint) throw Error('服务尚未就绪，请先启动模型服务。');
     const requestId = String(input?.id || crypto.randomUUID());
     const messages = Array.isArray(input?.messages) ? input.messages : [];
-    const endpoint = new URL(server.endpoint);
+    const endpoint = new URL(targetState.endpoint);
     const body = JSON.stringify({
       model: String(input?.model || 'local-model'),
       messages,
@@ -587,15 +674,16 @@ function registerIpc() {
     let firstTokenAt = 0;
     let completionChunks = 0;
     let buffer = '';
+    const apiKey = targetState.preset?.apiKey || lastLaunchApiKey;
     const headers = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) };
-    if (lastLaunchApiKey) headers.Authorization = `Bearer ${lastLaunchApiKey}`;
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
     const req = http.request(
       { hostname: '127.0.0.1', port: Number(endpoint.port) || 80, path: '/v1/chat/completions', method: 'POST', headers },
       res => {
         if (res.statusCode && res.statusCode >= 400) {
           let errText = '';
           res.on('data', chunk => { errText += chunk.toString('utf8'); });
-          res.on('end', () => { activeChatReq = null; sendChatEvent({ id: requestId, type: 'error', message: `HTTP ${res.statusCode}: ${errText.slice(0, 400)}` }); });
+          res.on('end', () => { activeChatReqs.delete(requestId); sendChatEvent({ id: requestId, type: 'error', message: `HTTP ${res.statusCode}: ${errText.slice(0, 400)}` }); });
           return;
         }
         res.setEncoding('utf8');
@@ -622,7 +710,7 @@ function registerIpc() {
           }
         });
         res.on('end', () => {
-          activeChatReq = null;
+          activeChatReqs.delete(requestId);
           const elapsedMs = Math.max(1, Date.now() - startedAt);
           const ttftMs = firstTokenAt ? firstTokenAt - startedAt : elapsedMs;
           const genMs = firstTokenAt ? Math.max(1, Date.now() - firstTokenAt) : elapsedMs;
@@ -632,10 +720,10 @@ function registerIpc() {
       },
     );
     req.on('error', error => {
-      if (activeChatReq === req) activeChatReq = null;
+      activeChatReqs.delete(requestId);
       sendChatEvent({ id: requestId, type: 'error', message: error.message });
     });
-    activeChatReq = req;
+    activeChatReqs.set(requestId, req);
     req.write(body);
     req.end();
     return { id: requestId };
@@ -668,5 +756,12 @@ app.on('before-quit', event => {
   if (quitGuard.approved) return;
   event.preventDefault();
   void quitGuard.request();
+});
+app.on('will-quit', () => {
+  watchdog.dispose();
+  if (tray) {
+    try { tray.destroy(); } catch {}
+    tray = null;
+  }
 });
 app.on('window-all-closed', () => app.quit());

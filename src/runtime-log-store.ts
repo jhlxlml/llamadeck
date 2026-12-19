@@ -1,6 +1,11 @@
 export type LiveSpeed = {
   promptTps?: number;
   evalTps?: number;
+  avgEvalTps?: number;
+  requests?: number;
+  totalPromptTokens?: number;
+  totalEvalTokens?: number;
+  history?: number[];
   updatedAt?: number;
 };
 
@@ -12,14 +17,32 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 
 function parseSpeed(chunk: string) {
   let changed = false;
-  const promptMatch = chunk.match(/prompt eval time\s*=.*?\(\s*([0-9]+(?:\.[0-9]+)?)\s*tokens per second/i);
+  const promptMatch = chunk.match(/prompt eval time\s*=\s*[0-9.]+\s*ms\s*\/\s*(\d+)\s*(?:tokens|runs).*?\(\s*(?:[0-9.]+\s*ms per token,\s*)?([0-9]+(?:\.[0-9]+)?)\s*tokens per second/i);
   if (promptMatch) {
-    speed = { ...speed, promptTps: Number(promptMatch[1]), updatedAt: Date.now() };
+    const promptTokens = Number(promptMatch[1]) || 0;
+    speed = {
+      ...speed,
+      promptTps: Number(promptMatch[2]),
+      totalPromptTokens: (speed.totalPromptTokens || 0) + promptTokens,
+      updatedAt: Date.now(),
+    };
     changed = true;
   }
-  const evalMatch = chunk.match(/(?:^|\n)\s*(?:llama_perf_context_print:\s*)?eval time\s*=.*?\(\s*([0-9]+(?:\.[0-9]+)?)\s*tokens per second/i);
+  const evalMatch = chunk.match(/(?:^|\n)\s*(?:llama_perf_context_print:\s*)?eval time\s*=\s*[0-9.]+\s*ms\s*\/\s*(\d+)\s*(?:tokens|runs).*?\(\s*(?:[0-9.]+\s*ms per token,\s*)?([0-9]+(?:\.[0-9]+)?)\s*tokens per second/i);
   if (evalMatch) {
-    speed = { ...speed, evalTps: Number(evalMatch[1]), updatedAt: Date.now() };
+    const evalTokens = Number(evalMatch[1]) || 0;
+    const evalTps = Number(evalMatch[2]);
+    const history = [...(speed.history || []), evalTps].slice(-20);
+    const avgEvalTps = Number((history.reduce((s, v) => s + v, 0) / history.length).toFixed(1));
+    speed = {
+      ...speed,
+      evalTps,
+      avgEvalTps,
+      history,
+      requests: (speed.requests || 0) + 1,
+      totalEvalTokens: (speed.totalEvalTokens || 0) + evalTokens,
+      updatedAt: Date.now(),
+    };
     changed = true;
   }
   if (changed) speedListeners.forEach((listener) => listener());

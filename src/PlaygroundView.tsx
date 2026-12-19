@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BenchmarkRecord, Model, Preset, ServerState } from './types';
+import type { BenchmarkRecord, InstancePoolSnapshot, Model, Preset, ServerState } from './types';
 import UiIcon from './UiIcon';
 import MarkdownView from './MarkdownView';
 import { toastStore } from './toast-store';
@@ -74,18 +74,31 @@ const benchmarkPrompts = [
 
 export default function PlaygroundView({
   state,
+  pool,
   preset,
   models,
   onGoLaunch,
   onStart,
 }: {
   state: ServerState;
+  pool?: InstancePoolSnapshot;
   preset: Preset;
   models: Model[];
   onGoLaunch: () => void;
   onStart: () => void;
 }) {
   const { t } = useI18n();
+  const [viewMode, setViewMode] = useState<'chat' | 'arena'>('chat');
+  const [arenaPrompt, setArenaPrompt] = useState('');
+  const [arenaRunning, setArenaRunning] = useState(false);
+  const [arenaTargetA, setArenaTargetA] = useState('');
+  const [arenaTargetB, setArenaTargetB] = useState('');
+  const [arenaTempA, setArenaTempA] = useState(0.3);
+  const [arenaTempB, setArenaTempB] = useState(0.8);
+  const [arenaResA, setArenaResA] = useState<{ id: string; content: string; error?: string; metrics?: ChatMessage['metrics'] }>({ id: '', content: '' });
+  const [arenaResB, setArenaResB] = useState<{ id: string; content: string; error?: string; metrics?: ChatMessage['metrics'] }>({ id: '', content: '' });
+  const arenaIdsRef = useRef<{ a: string; b: string }>({ a: '', b: '' });
+  const arenaDoneRef = useRef<Set<string>>(new Set());
   const [sessions, setSessions] = useState<ChatSession[]>(() => loadSessions());
   const [sessionId, setSessionId] = useState<string>(() => {
     const existing = loadSessions();
@@ -114,6 +127,35 @@ export default function PlaygroundView({
     preset.modelPath?.split(/[\\/]/).pop()?.replace(/\.gguf$/i, '') ||
     'local-model';
   const modelName = selectedServerModel || defaultModelName;
+  const arenaOptions = (() => {
+    const opts: { key: string; label: string; instanceId?: string; model: string }[] = [];
+    const readyInstances = Object.entries(pool?.instances || {}).filter(([, st]) => st.status === 'ready');
+    if (readyInstances.length > 1) {
+      for (const [id, st] of readyInstances) {
+        const m = st.preset?.modelPath?.split(/[\\/]/).pop()?.replace(/\.gguf$/i, '') || st.preset?.name || id;
+        opts.push({ key: `inst:${id}`, label: `${st.preset?.name || id} (:${st.preset?.port || ''})`, instanceId: id, model: m });
+      }
+    }
+    if (serverModels.length > 0) {
+      for (const m of serverModels) {
+        opts.push({ key: `model:${m}`, label: m, model: m });
+      }
+    }
+    if (!opts.length) {
+      opts.push({ key: `model:${modelName}`, label: modelName, model: modelName });
+    }
+    return opts;
+  })();
+
+  useEffect(() => {
+    if (!arenaOptions.length) return;
+    if (!arenaTargetA || !arenaOptions.some((o) => o.key === arenaTargetA)) {
+      setArenaTargetA(arenaOptions[0].key);
+    }
+    if (!arenaTargetB || !arenaOptions.some((o) => o.key === arenaTargetB)) {
+      setArenaTargetB((arenaOptions[1] || arenaOptions[0]).key);
+    }
+  }, [arenaOptions.map((o) => o.key).join('|')]);
 
   useEffect(() => {
     window.llama?.listBenchmarks?.().then(setBenchmarkHistory).catch(() => {});
@@ -148,6 +190,27 @@ export default function PlaygroundView({
   useEffect(() => {
     if (typeof window.llama?.onChatEvent !== 'function') return;
     return window.llama.onChatEvent((event) => {
+      if (event.id === arenaIdsRef.current.a || event.id === arenaIdsRef.current.b) {
+        const setter = event.id === arenaIdsRef.current.a ? setArenaResA : setArenaResB;
+        if (event.type === 'delta') {
+          setter((prev) => ({ ...prev, content: prev.content + (event.content || '') }));
+        } else if (event.type === 'done') {
+          const metrics = {
+            ttftMs: event.ttftMs || 0,
+            elapsedMs: event.elapsedMs || 0,
+            completionTokens: event.completionTokens || 0,
+            tps: event.tps || 0,
+          };
+          setter((prev) => ({ ...prev, metrics }));
+          arenaDoneRef.current.add(event.id);
+          if (arenaDoneRef.current.size >= 2) setArenaRunning(false);
+        } else if (event.type === 'error') {
+          setter((prev) => ({ ...prev, error: event.message || '请求失败' }));
+          arenaDoneRef.current.add(event.id);
+          if (arenaDoneRef.current.size >= 2) setArenaRunning(false);
+        }
+        return;
+      }
       if (event.id !== activeIdRef.current) return;
       if (event.type === 'delta') {
         setMessages((prev) =>
@@ -366,13 +429,42 @@ export default function PlaygroundView({
   };
 
   const abort = async () => {
-    if (!streamingId) return;
+    if (!streamingId && !arenaRunning) return;
     activeIdRef.current = '';
     setStreamingId('');
     setBenchmarking(false);
+    setArenaRunning(false);
+    arenaIdsRef.current = { a: '', b: '' };
     pendingResolveRef.current?.(null);
     pendingResolveRef.current = null;
     await window.llama?.chatAbort?.();
+  };
+
+  const runArena = async () => {
+    const prompt = arenaPrompt.trim();
+    if (!prompt || arenaRunning || state.status !== 'ready' || typeof window.llama?.chatStart !== 'function') return;
+    const optA = arenaOptions.find((o) => o.key === arenaTargetA) || arenaOptions[0];
+    const optB = arenaOptions.find((o) => o.key === arenaTargetB) || arenaOptions[0];
+    const idA = crypto.randomUUID();
+    const idB = crypto.randomUUID();
+    arenaIdsRef.current = { a: idA, b: idB };
+    arenaDoneRef.current = new Set();
+    setArenaRunning(true);
+    setArenaResA({ id: idA, content: '' });
+    setArenaResB({ id: idB, content: '' });
+    const baseMsgs = [
+      ...(systemPrompt.trim() ? [{ role: 'system' as const, content: systemPrompt.trim() }] : []),
+      { role: 'user' as const, content: prompt },
+    ];
+    try {
+      await Promise.all([
+        window.llama.chatStart({ id: idA, instanceId: optA.instanceId, model: optA.model, messages: baseMsgs, temperature: arenaTempA, maxTokens: maxTokens > 0 ? maxTokens : undefined }),
+        window.llama.chatStart({ id: idB, instanceId: optB.instanceId, model: optB.model, messages: baseMsgs, temperature: arenaTempB, maxTokens: maxTokens > 0 ? maxTokens : undefined }),
+      ]);
+    } catch (err) {
+      setArenaRunning(false);
+      toastStore.push(`并排对比启动失败：${String(err)}`, 'error');
+    }
   };
 
   const clear = async () => {
@@ -431,6 +523,14 @@ export default function PlaygroundView({
           <small>本机流式测试 · {state.endpoint}</small>
         </div>
         <div className="s-chat-controls">
+          <div className="s-mode-switch" role="tablist" aria-label="测试台模式">
+            <button type="button" role="tab" aria-selected={viewMode === 'chat'} className={viewMode === 'chat' ? 'active' : ''} onClick={() => setViewMode('chat')}>
+              对话
+            </button>
+            <button type="button" role="tab" aria-selected={viewMode === 'arena'} className={viewMode === 'arena' ? 'active' : ''} onClick={() => setViewMode('arena')}>
+              并排 A/B
+            </button>
+          </div>
           <select
             className="s-prompt-select"
             aria-label="System Prompt 模板"
@@ -493,6 +593,71 @@ export default function PlaygroundView({
         </div>
       </div>
 
+      {viewMode === 'arena' ? (
+        <div className="s-arena">
+          <div className="s-arena-grid">
+            {[
+              { label: '模型 A', target: arenaTargetA, setTarget: setArenaTargetA, temp: arenaTempA, setTemp: setArenaTempA, res: arenaResA, other: arenaResB },
+              { label: '模型 B', target: arenaTargetB, setTarget: setArenaTargetB, temp: arenaTempB, setTemp: setArenaTempB, res: arenaResB, other: arenaResA },
+            ].map((pane) => {
+              const faster = pane.res.metrics && pane.other.metrics && pane.res.metrics.tps > pane.other.metrics.tps;
+              return (
+                <div key={pane.label} className={`s-arena-col ${faster ? 'winner' : ''}`}>
+                  <div className="s-arena-col-head">
+                    <strong>{pane.label}</strong>
+                    <select value={pane.target} onChange={(e) => pane.setTarget(e.target.value)} aria-label={pane.label}>
+                      {arenaOptions.map((opt) => (
+                        <option key={opt.key} value={opt.key}>{opt.label}</option>
+                      ))}
+                    </select>
+                    <label className="s-chat-param" title="温度">
+                      <span>T</span>
+                      <input type="number" step="0.1" min="0" max="2" value={pane.temp} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) pane.setTemp(v); }} />
+                    </label>
+                  </div>
+                  <div className="s-arena-body">
+                    {pane.res.content ? <MarkdownView text={pane.res.content} /> : <span className="s-arena-placeholder">{arenaRunning ? '生成中…' : '输入下方提示词开始并行对比'}</span>}
+                    {pane.res.error && <p className="s-command-error">{pane.res.error}</p>}
+                  </div>
+                  {pane.res.metrics && (
+                    <div className="s-chat-metrics">
+                      <span className={`s-metric-pill ${pane.res.metrics.ttftMs < 400 ? 'cool' : pane.res.metrics.ttftMs < 1500 ? 'warm' : 'hot'}`}>
+                        TTFT {pane.res.metrics.ttftMs} ms
+                      </span>
+                      <span className="s-metric-pill accent">{pane.res.metrics.tps} tok/s</span>
+                      {faster && <span className="s-metric-pill cool">更快</span>}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="s-chat-composer">
+            <textarea
+              rows={2}
+              value={arenaPrompt}
+              onChange={(e) => setArenaPrompt(e.target.value)}
+              placeholder="输入同一条 Prompt 同时发给模型 A 与模型 B 对比效果与速度（Enter 发送）"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void runArena();
+                }
+              }}
+            />
+            {arenaRunning ? (
+              <button type="button" className="s-icon-btn danger" title={t.common.stop} aria-label={t.common.stop} onClick={() => void abort()}>
+                <UiIcon name="stop" size={16} />
+              </button>
+            ) : (
+              <button type="button" className="s-icon-btn primary" title="并行发送对比" aria-label="并行发送对比" disabled={!arenaPrompt.trim()} onClick={() => void runArena()}>
+                <UiIcon name="send" size={16} />
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+      <>
       <div className="s-chat-sessions">
         <button type="button" className="s-icon-btn-sm" title="新建对话" aria-label="新建对话" onClick={() => void startNewSession()}>
           <UiIcon name="plus" size={14} />
@@ -707,6 +872,8 @@ export default function PlaygroundView({
           </button>
         )}
       </div>
+      </>
+      )}
     </section>
   );
 }

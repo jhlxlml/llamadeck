@@ -308,11 +308,25 @@ export default function ServerView({
           {(liveSpeed.evalTps || liveSpeed.promptTps) && (
             <div className="s-card s-metric-card">
               <div className="s-metric-head">
-                <span>最近推理速度</span>
+                <span>API 推理吞吐</span>
                 <strong>{liveSpeed.evalTps ? `${liveSpeed.evalTps.toFixed(1)} tok/s` : '—'}</strong>
               </div>
+              {liveSpeed.history && liveSpeed.history.length > 1 && (() => {
+                const vals = liveSpeed.history!;
+                const max = Math.max(1, ...vals);
+                const pts = vals
+                  .map((v, i) => `${((i / (vals.length - 1)) * 100).toFixed(1)},${(26 - (v / max) * 22).toFixed(1)}`)
+                  .join(' ');
+                return (
+                  <svg className="s-mini-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-label="推理速度趋势">
+                    <polyline fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" points={pts} />
+                  </svg>
+                );
+              })()}
               <small>
-                {liveSpeed.promptTps ? `Prompt 处理 ${liveSpeed.promptTps.toFixed(1)} tok/s` : '等待 Prompt 计时'}
+                {liveSpeed.promptTps ? `Prompt ${liveSpeed.promptTps.toFixed(1)} tok/s` : '等待 Prompt 计时'}
+                {liveSpeed.requests ? ` · 累计 ${liveSpeed.requests} 次请求 · 均值 ${liveSpeed.avgEvalTps ?? liveSpeed.evalTps} tok/s` : ''}
+                {liveSpeed.totalEvalTokens ? ` · 生成 ${liveSpeed.totalEvalTokens.toLocaleString()} tok` : ''}
               </small>
             </div>
           )}

@@ -1,4 +1,4 @@
-import type { Asset, BenchmarkRecord, Diagnostic, Engine, HardwareSnapshot, InstancePoolSnapshot, Model, ModelCheckResult, ModelDownloadProgress, OnlineModelFile, OnlineModelRepo, OnlineModelSource, ParameterDefinition, Preset, PreflightCheck, ServerSlot, ServerState, Settings, SystemStats } from './types';
+import type { AppInfo, AppUpdateInfo, Asset, BenchmarkRecord, Diagnostic, Engine, HardwareSnapshot, InstancePoolSnapshot, Model, ModelCheckResult, ModelDownloadProgress, OnlineModelFile, OnlineModelRepo, OnlineModelSource, ParameterDefinition, Preset, PreflightCheck, ServerSlot, ServerState, Settings, SystemStats } from './types';
 
 declare global {
   interface Window {
@@ -46,7 +46,7 @@ declare global {
       selectInstance?: (id: string) => Promise<InstancePoolSnapshot>;
       stopAllInstances?: () => Promise<void>;
       onPool?: (callback: (snapshot: InstancePoolSnapshot) => void) => () => void;
-      chatStart?: (value: { id: string; model?: string; messages: { role: 'system' | 'user' | 'assistant'; content: string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] }[]; temperature?: number; maxTokens?: number }) => Promise<{ id: string }>;
+      chatStart?: (value: { id: string; instanceId?: string; model?: string; messages: { role: 'system' | 'user' | 'assistant'; content: string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] }[]; temperature?: number; maxTokens?: number }) => Promise<{ id: string }>;
       chatAbort?: () => Promise<boolean>;
       listServerModels?: () => Promise<string[]>;
       serverSlots?: () => Promise<ServerSlot[]>;
@@ -55,6 +55,10 @@ declare global {
       clearBenchmarks?: () => Promise<BenchmarkRecord[]>;
       getLoginAutoStart?: () => Promise<boolean>;
       setLoginAutoStart?: (enabled: boolean) => Promise<boolean>;
+      getAppInfo?: () => Promise<AppInfo>;
+      checkAppUpdate?: () => Promise<AppUpdateInfo>;
+      openDataDir?: () => Promise<string>;
+      openExternalUrl?: (url: string) => Promise<void>;
       onChatEvent?: (callback: (payload: { id: string; type: 'delta' | 'done' | 'error'; content?: string; reasoning?: string; message?: string; ttftMs?: number; elapsedMs?: number; completionTokens?: number; tps?: number }) => void) => () => void;
       openWebUI: () => Promise<string>;
       openReleasePage: () => Promise<string>;

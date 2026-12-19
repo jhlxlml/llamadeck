@@ -25,3 +25,5 @@ export type OnlineModelSource = 'hf-mirror' | 'huggingface' | 'modelscope';
 export type OnlineModelRepo = { id:string; downloads:number; likes:number; lastModified:string };
 export type OnlineModelFile = { path:string; filename:string; quant:string; size:number; sizeGB:number; url:string; shardCount?:number; shards?:OnlineModelFile[] };
 export type ModelDownloadProgress = { id:string; repoId:string; filename:string; receivedBytes:number; totalBytes:number; speedBps:number; percent:number; status:'downloading'|'done'|'error' };
+export type AppInfo = { name:string; version:string; electron:string; chrome:string; node:string; platform:string; packaged:boolean; dataRoot:string; repoUrl:string; releasesUrl:string };
+export type AppUpdateInfo = { currentVersion:string; latestVersion:string; tag?:string; hasUpdate:boolean; noReleaseYet?:boolean; url:string; publishedAt:string; notes:string };
