@@ -11,9 +11,43 @@ type ChatMessage = {
   content: string;
   imageUrl?: string;
   reasoning?: string;
+  toolCallsText?: string;
   error?: string;
   metrics?: { ttftMs: number; elapsedMs: number; completionTokens: number; tps: number };
 };
+
+const defaultJsonSchema = JSON.stringify(
+  {
+    type: 'object',
+    properties: {
+      summary: { type: 'string' },
+      keywords: { type: 'array', items: { type: 'string' } },
+      confidence: { type: 'number' },
+    },
+    required: ['summary', 'keywords'],
+  },
+  null,
+  2,
+);
+
+const defaultToolsJson = JSON.stringify(
+  [
+    {
+      type: 'function',
+      function: {
+        name: 'get_weather',
+        description: '查询指定城市的实时天气',
+        parameters: {
+          type: 'object',
+          properties: { city: { type: 'string', description: '城市名' } },
+          required: ['city'],
+        },
+      },
+    },
+  ],
+  null,
+  2,
+);
 
 type ChatSession = {
   id: string;
@@ -115,6 +149,11 @@ export default function PlaygroundView({
   const [benchmarkResult, setBenchmarkResult] = useState<BenchmarkSummary | null>(null);
   const [benchmarkHistory, setBenchmarkHistory] = useState<BenchmarkRecord[]>([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [devPanelOpen, setDevPanelOpen] = useState(false);
+  const [jsonMode, setJsonMode] = useState(false);
+  const [jsonSchemaText, setJsonSchemaText] = useState(defaultJsonSchema);
+  const [toolsMode, setToolsMode] = useState(false);
+  const [toolsText, setToolsText] = useState(defaultToolsJson);
   const [serverModels, setServerModels] = useState<string[]>([]);
   const [selectedServerModel, setSelectedServerModel] = useState('');
   const activeIdRef = useRef('');
@@ -213,6 +252,7 @@ export default function PlaygroundView({
       }
       if (event.id !== activeIdRef.current) return;
       if (event.type === 'delta') {
+        const tcChunk = event.toolCalls?.length ? JSON.stringify(event.toolCalls) : '';
         setMessages((prev) =>
           prev.map((msg) =>
             msg.id === event.id
@@ -220,6 +260,7 @@ export default function PlaygroundView({
                   ...msg,
                   content: msg.content + (event.content || ''),
                   reasoning: (msg.reasoning || '') + (event.reasoning || ''),
+                  toolCallsText: tcChunk ? `${msg.toolCallsText ? `${msg.toolCallsText}\n` : ''}${tcChunk}` : msg.toolCallsText,
                 }
               : msg,
           ),
@@ -358,6 +399,25 @@ export default function PlaygroundView({
       }
     }
 
+    let responseFormat: Record<string, unknown> | undefined;
+    let tools: Record<string, unknown>[] | undefined;
+    if (jsonMode) {
+      try {
+        const schema = JSON.parse(jsonSchemaText);
+        responseFormat = { type: 'json_object', schema };
+      } catch {
+        toastStore.push('JSON Schema 格式无效，已忽略结构化约束。', 'error');
+      }
+    }
+    if (toolsMode) {
+      try {
+        const parsed = JSON.parse(toolsText);
+        if (Array.isArray(parsed)) tools = parsed;
+      } catch {
+        toastStore.push('Tools JSON 格式无效，已忽略工具定义。', 'error');
+      }
+    }
+
     return new Promise<ChatMessage['metrics'] | null>(async (resolve) => {
       pendingResolveRef.current = resolve;
       try {
@@ -367,6 +427,8 @@ export default function PlaygroundView({
           messages: payloadMessages,
           temperature,
           maxTokens: maxTokens > 0 ? maxTokens : undefined,
+          responseFormat,
+          tools,
         });
       } catch (error) {
         activeIdRef.current = '';
@@ -578,6 +640,10 @@ export default function PlaygroundView({
               }}
             />
           </label>
+          <button type="button" className={devPanelOpen || jsonMode || toolsMode ? 'primary' : ''} onClick={() => setDevPanelOpen((p) => !p)} title="JSON Schema 结构化输出与 Tool Calling 调试">
+            <UiIcon name="wrench" size={13} />
+            JSON / Tools
+          </button>
           <button type="button" disabled={Boolean(streamingId) || benchmarking} onClick={() => void runBenchmark()}>
             <UiIcon name="activity" size={14} />
             {benchmarking ? t.chat.benching : t.chat.bench3}
@@ -687,6 +753,34 @@ export default function PlaygroundView({
           </button>
         )}
       </div>
+
+      {devPanelOpen && (
+        <div className="s-bench-history">
+          <div className="s-bench-history-head">
+            <strong>开发者调试（结构化输出 & Tool Calling）</strong>
+            <div className="s-settings-buttons">
+              <label className="s-chat-param">
+                <input type="checkbox" checked={jsonMode} onChange={(e) => setJsonMode(e.target.checked)} style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
+                <span>启用 JSON Schema</span>
+              </label>
+              <label className="s-chat-param">
+                <input type="checkbox" checked={toolsMode} onChange={(e) => setToolsMode(e.target.checked)} style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
+                <span>启用 Tools</span>
+              </label>
+            </div>
+          </div>
+          <div className="s-grid-2">
+            <label className="s-field">
+              <span className="s-field-label"><span>JSON Schema (`response_format`)</span></span>
+              <textarea rows={4} value={jsonSchemaText} disabled={!jsonMode} onChange={(e) => setJsonSchemaText(e.target.value)} />
+            </label>
+            <label className="s-field">
+              <span className="s-field-label"><span>Tools 定义 (`tools[]`)</span></span>
+              <textarea rows={4} value={toolsText} disabled={!toolsMode} onChange={(e) => setToolsText(e.target.value)} />
+            </label>
+          </div>
+        </div>
+      )}
 
       {showHistory && benchmarkHistory.length > 0 && (
         <div className="s-bench-history">
@@ -802,6 +896,12 @@ export default function PlaygroundView({
                 msg.content || (streamingId === msg.id ? '生成中…' : '')
               )}
             </div>
+            {msg.toolCallsText && (
+              <details className="s-chat-reasoning" open>
+                <summary>Tool Calls</summary>
+                <pre>{msg.toolCallsText}</pre>
+              </details>
+            )}
             {msg.error && <p className="s-command-error">{msg.error}</p>}
             {msg.metrics && (
               <div className="s-chat-metrics">

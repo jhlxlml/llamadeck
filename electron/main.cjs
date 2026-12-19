@@ -17,7 +17,9 @@ const { diagnose } = require('./services/startup-diagnostics.cjs');
 const { collectHardwareSnapshot } = require('./services/hardware-monitor.cjs');
 const { createWatchdog } = require('./services/watchdog.cjs');
 const { searchGgufModels, listRepoGgufFiles, createDownloadManager, cleanupPartFiles } = require('./services/model-downloader.cjs');
+const { createModelToolRunner } = require('./services/model-tools.cjs');
 const downloadManager = createDownloadManager();
+const modelToolRunner = createModelToolRunner();
 const os = require('os');
 let win;
 let tray;
@@ -413,6 +415,32 @@ function registerIpc() {
     const settings = json('settings.json', { modelDirectories: [] });
     return cleanupPartFiles(settings.modelDirectories || []);
   });
+  ipcMain.handle('models:quantize', async (_event, input) => {
+    const settings = json('settings.json', { engines: [], modelDirectories: [] });
+    const engine = settings.engines.find(e => e.id === input?.engineId);
+    if (!engine) throw Error('请先选择一个有效的 llama.cpp 引擎。');
+    const sourceFile = String(input?.sourceFile || '');
+    if (!registered(sourceFile, settings.modelDirectories)) throw Error('源模型不属于已注册的模型目录。');
+    return modelToolRunner.quantize({
+      engineDir: engine.path,
+      sourceFile,
+      quantType: String(input?.quantType || 'Q4_K_M'),
+      onLog: text => { if (win && !win.isDestroyed()) win.webContents.send('models:tool-log', text); },
+    });
+  });
+  ipcMain.handle('models:merge-shards', async (_event, input) => {
+    const settings = json('settings.json', { engines: [], modelDirectories: [] });
+    const engine = settings.engines.find(e => e.id === input?.engineId);
+    if (!engine) throw Error('请先选择一个有效的 llama.cpp 引擎。');
+    const sourceFile = String(input?.sourceFile || '');
+    if (!registered(sourceFile, settings.modelDirectories)) throw Error('源模型不属于已注册的模型目录。');
+    return modelToolRunner.mergeShards({
+      engineDir: engine.path,
+      sourceFile,
+      onLog: text => { if (win && !win.isDestroyed()) win.webContents.send('models:tool-log', text); },
+    });
+  });
+  ipcMain.handle('models:tool-cancel', () => modelToolRunner.cancel());
   ipcMain.handle('engine:check-release', () => new Promise((resolve, reject) => {
     const req = https.get(
       'https://api.github.com/repos/ggml-org/llama.cpp/releases/latest',
@@ -613,6 +641,9 @@ function registerIpc() {
             const data = JSON.parse(raw);
             const tag = String(data.tag_name || '');
             const latestVersion = tag.replace(/^v/i, '') || currentVersion;
+            const zipAsset = (Array.isArray(data.assets) ? data.assets : []).find(
+              a => typeof a?.name === 'string' && /win-x64-portable\.zip$/i.test(a.name) && typeof a.browser_download_url === 'string',
+            );
             resolve({
               currentVersion,
               latestVersion,
@@ -622,6 +653,7 @@ function registerIpc() {
               url: String(data.html_url || 'https://github.com/jhlxlml/llamadeck/releases'),
               publishedAt: String(data.published_at || ''),
               notes: String(data.body || '').slice(0, 1200),
+              ...(zipAsset ? { assetName: zipAsset.name, assetUrl: zipAsset.browser_download_url, assetSizeMB: Math.round((Number(zipAsset.size) || 0) / 1048576) } : {}),
             });
           } catch (error) {
             reject(error);
@@ -632,6 +664,60 @@ function registerIpc() {
     req.on('timeout', () => { req.destroy(); reject(Error('连接 GitHub Releases 超时')); });
     req.on('error', reject);
   }));
+  ipcMain.handle('app:download-update', async (_event, input) => {
+    const url = String(input?.url || '');
+    const name = path.basename(String(input?.name || 'LlamaDeck-update.zip')).replace(/[^a-zA-Z0-9._-]/g, '_');
+    if (!url.startsWith('https://github.com/jhlxlml/llamadeck/releases/download/') || !name.toLowerCase().endsWith('.zip')) {
+      throw Error('仅允许从 LlamaDeck 官方 GitHub Releases 下载更新压缩包');
+    }
+    const updatesDir = path.join(ensure(), 'updates');
+    fs.mkdirSync(updatesDir, { recursive: true });
+    const dest = path.join(updatesDir, name);
+    const part = `${dest}.part`;
+    await new Promise((resolve, reject) => {
+      const fetchFile = (targetUrl, depth = 0) => {
+        if (depth > 6) { reject(Error('重定向次数过多')); return; }
+        https.get(targetUrl, { headers: { 'User-Agent': `LlamaDeck/${app.getVersion()}` }, timeout: 30000 }, res => {
+          if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+            res.resume();
+            fetchFile(new URL(res.headers.location, targetUrl).toString(), depth + 1);
+            return;
+          }
+          if (res.statusCode !== 200) {
+            res.resume();
+            reject(Error(`下载失败：HTTP ${res.statusCode}`));
+            return;
+          }
+          const total = Number(res.headers['content-length']) || 0;
+          let received = 0;
+          let lastEmit = 0;
+          const out = fs.createWriteStream(part);
+          res.on('data', chunk => {
+            received += chunk.length;
+            const now = Date.now();
+            if (now - lastEmit >= 200) {
+              lastEmit = now;
+              const percent = total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0;
+              if (win && !win.isDestroyed()) win.webContents.send('app:update-progress', { percent, received, total });
+            }
+          });
+          out.on('finish', () => {
+            try {
+              fs.renameSync(part, dest);
+              if (win && !win.isDestroyed()) win.webContents.send('app:update-progress', { percent: 100, received, total });
+              resolve();
+            } catch (e) { reject(e); }
+          });
+          out.on('error', reject);
+          res.on('error', reject);
+          res.pipe(out);
+        }).on('error', reject);
+      };
+      fetchFile(url, 0);
+    });
+    shell.showItemInFolder(dest);
+    return { path: dest };
+  });
   ipcMain.handle('logs:open', async () => { const directory = path.join(ensure(), 'logs'); fs.mkdirSync(directory, { recursive: true }); return shell.openPath(directory); });
   ipcMain.handle('logs:clear', () => logBuffer.clear());
   ipcMain.handle('server:start', (_event, input) => {
@@ -668,6 +754,8 @@ function registerIpc() {
       stream: true,
       ...(typeof input?.temperature === 'number' && Number.isFinite(input.temperature) ? { temperature: input.temperature } : {}),
       ...(typeof input?.maxTokens === 'number' && input.maxTokens > 0 ? { max_tokens: input.maxTokens } : {}),
+      ...(input?.responseFormat && typeof input.responseFormat === 'object' ? { response_format: input.responseFormat } : {}),
+      ...(Array.isArray(input?.tools) && input.tools.length > 0 ? { tools: input.tools } : {}),
     });
     const sendChatEvent = payload => { if (win && !win.isDestroyed()) win.webContents.send('server:chat-event', payload); };
     const startedAt = Date.now();
@@ -701,10 +789,11 @@ function registerIpc() {
               const delta = parsed?.choices?.[0]?.delta;
               const content = typeof delta?.content === 'string' ? delta.content : '';
               const reasoning = typeof delta?.reasoning_content === 'string' ? delta.reasoning_content : '';
-              if (content || reasoning) {
+              const toolCalls = Array.isArray(delta?.tool_calls) ? delta.tool_calls : undefined;
+              if (content || reasoning || toolCalls) {
                 if (!firstTokenAt) firstTokenAt = Date.now();
                 completionChunks += 1;
-                sendChatEvent({ id: requestId, type: 'delta', content, reasoning });
+                sendChatEvent({ id: requestId, type: 'delta', content, reasoning, ...(toolCalls ? { toolCalls } : {}) });
               }
             } catch {}
           }

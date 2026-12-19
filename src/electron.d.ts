@@ -35,6 +35,10 @@ declare global {
       cancelModelDownload?: (id: string) => Promise<boolean>;
       trashModel?: (file: string) => Promise<boolean>;
       cleanupPartFiles?: () => Promise<{ removedCount: number; freedMB: number }>;
+      quantizeModel?: (input: { engineId: string; sourceFile: string; quantType: string }) => Promise<{ outputFile: string }>;
+      mergeModelShards?: (input: { engineId: string; sourceFile: string }) => Promise<{ outputFile: string }>;
+      cancelModelTool?: () => Promise<boolean>;
+      onModelToolLog?: (callback: (text: string) => void) => () => void;
       onModelDownloadProgress?: (callback: (progress: ModelDownloadProgress) => void) => () => void;
       serverState: () => Promise<ServerState>;
       serverStats: () => Promise<SystemStats>;
@@ -46,7 +50,7 @@ declare global {
       selectInstance?: (id: string) => Promise<InstancePoolSnapshot>;
       stopAllInstances?: () => Promise<void>;
       onPool?: (callback: (snapshot: InstancePoolSnapshot) => void) => () => void;
-      chatStart?: (value: { id: string; instanceId?: string; model?: string; messages: { role: 'system' | 'user' | 'assistant'; content: string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] }[]; temperature?: number; maxTokens?: number }) => Promise<{ id: string }>;
+      chatStart?: (value: { id: string; instanceId?: string; model?: string; messages: { role: 'system' | 'user' | 'assistant'; content: string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] }[]; temperature?: number; maxTokens?: number; responseFormat?: Record<string, unknown>; tools?: Record<string, unknown>[] }) => Promise<{ id: string }>;
       chatAbort?: () => Promise<boolean>;
       listServerModels?: () => Promise<string[]>;
       serverSlots?: () => Promise<ServerSlot[]>;
@@ -57,9 +61,11 @@ declare global {
       setLoginAutoStart?: (enabled: boolean) => Promise<boolean>;
       getAppInfo?: () => Promise<AppInfo>;
       checkAppUpdate?: () => Promise<AppUpdateInfo>;
+      downloadAppUpdate?: (input: { name: string; url: string }) => Promise<{ path: string }>;
+      onAppUpdateProgress?: (callback: (payload: { percent: number; received: number; total: number }) => void) => () => void;
       openDataDir?: () => Promise<string>;
       openExternalUrl?: (url: string) => Promise<void>;
-      onChatEvent?: (callback: (payload: { id: string; type: 'delta' | 'done' | 'error'; content?: string; reasoning?: string; message?: string; ttftMs?: number; elapsedMs?: number; completionTokens?: number; tps?: number }) => void) => () => void;
+      onChatEvent?: (callback: (payload: { id: string; type: 'delta' | 'done' | 'error'; content?: string; reasoning?: string; toolCalls?: unknown[]; message?: string; ttftMs?: number; elapsedMs?: number; completionTokens?: number; tps?: number }) => void) => () => void;
       openWebUI: () => Promise<string>;
       openReleasePage: () => Promise<string>;
       openLogs: () => Promise<string>;

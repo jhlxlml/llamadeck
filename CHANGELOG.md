@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.6.0 (2026-12-19)
+- **GGUF 本地模型工具箱**：模型库新增可视化量化（`llama-quantize`）与分片合并（`llama-gguf-split --merge`）工具弹窗，支持实时日志输出、任务中止与完成后自动入库。
+- **测试台开发者模式 & 双模型 A/B 对比**：支持 `response_format` JSON Schema 结构化输出与 OpenAI `tools`（Function Calling）流式调试；新增「并排 A/B」并行对比模式。
+- **设置页 Studio 重构 & 应用内更新**：重构 5 分类侧栏设置页，新增「关于与更新」面板（GitHub Releases 检查更新、应用内下载便携 ZIP 更新包、运行时信息与快捷键总览 `Ctrl+/`）。
+- **API 吞吐观测 & 自动化发版**：服务控制台新增 API 推理吞吐折线与累计请求统计；接入 GitHub Actions CI 与 Windows 便携版自动打包 Release 流水线，并修复开发模式退出残留问题。
+
 ## v0.5.0 (2026-12-19)
 - **智能显存适配**：启动页接入真实 GPU 显存采集，新增四级显存预警徽章与「智能推荐」一键调优（自动计算 GPU 层数、上下文、Flash Attention 与 KV 量化）。
 - **在线 GGUF 下载器**：模型库内置 `HF-Mirror / 魔搭 ModelScope / HuggingFace` 检索与断点续传下载器，支持大模型分片整组排队下载、`.part` 残留清理及模型安全移入回收站。

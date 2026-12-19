@@ -108,6 +108,25 @@ export default function SettingsView({
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateError, setUpdateError] = useState('');
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window.llama?.onAppUpdateProgress !== 'function') return;
+    return window.llama.onAppUpdateProgress((p) => setUpdateProgress(p.percent));
+  }, []);
+
+  const downloadAppUpdate = async () => {
+    if (!updateInfo?.assetUrl || !updateInfo.assetName || typeof window.llama?.downloadAppUpdate !== 'function') return;
+    setUpdateProgress(0);
+    setUpdateError('');
+    try {
+      await window.llama.downloadAppUpdate({ name: updateInfo.assetName, url: updateInfo.assetUrl });
+    } catch (err) {
+      setUpdateError(String(err));
+    } finally {
+      setUpdateProgress(null);
+    }
+  };
 
   useEffect(() => {
     window.llama?.getLoginAutoStart?.().then(setLoginAutoStart).catch(() => {});
@@ -523,12 +542,25 @@ export default function SettingsView({
                     {updateInfo.publishedAt && <small>{new Date(updateInfo.publishedAt).toLocaleDateString()}</small>}
                   </div>
                   {updateInfo.hasUpdate && (
-                    <button type="button" className="primary" onClick={() => openExternal(updateInfo.url)}>
-                      <UiIcon name="download" size={14} />
-                      {t.settings.openReleases}
-                    </button>
+                    <div className="s-settings-buttons">
+                      {updateInfo.assetUrl && (
+                        <button type="button" className="primary" disabled={updateProgress !== null} onClick={() => void downloadAppUpdate()}>
+                          <UiIcon name="download" size={14} />
+                          {updateProgress !== null ? `下载中 ${updateProgress}%` : `下载更新包${updateInfo.assetSizeMB ? ` (${updateInfo.assetSizeMB} MB)` : ''}`}
+                        </button>
+                      )}
+                      <button type="button" onClick={() => openExternal(updateInfo.url)}>
+                        <UiIcon name="external" size={14} />
+                        {t.settings.openReleases}
+                      </button>
+                    </div>
                   )}
                 </div>
+                {updateProgress !== null && (
+                  <div className="s-progress-track">
+                    <div className="s-progress-fill" style={{ width: `${updateProgress}%` }} />
+                  </div>
+                )}
                 {updateInfo.hasUpdate && updateInfo.notes && (
                   <pre className="s-update-notes">{updateInfo.notes}</pre>
                 )}
