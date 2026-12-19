@@ -101,6 +101,7 @@ describe('LaunchView layout & features', () => {
     );
     expect(html).toContain('--models-dir');
     expect(html).toContain('--models-max');
-    expect(html).toContain('多模型路由 · 上限 3');
+    expect(html).toContain('多模型路由 · 3');
+    expect(html).toContain('从命令新建预设');
   });
 });

@@ -15,6 +15,24 @@ export default function CommandSummary({ preset, executable = 'llama-server.exe'
   const [command, setCommand] = useState('');
   const [shell, setShell] = useState<'cmd' | 'powershell'>(() => commandDrafts.get(preset.id)?.shell || 'cmd');
   const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const switchShell = (next: 'cmd' | 'powershell') => {
+    if (next === shell) return;
+    if (commandDrafts.pending(preset.id)) {
+      setError('切换命令格式前，请先识别并应用或恢复当前配置。');
+      return;
+    }
+    setShell(next);
+  };
+
+  const copyCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {}
+  };
   const synchronize = (force = false) => {
     try {
       const base = commandFor(preset, shell, displayExecutable);
@@ -53,7 +71,18 @@ export default function CommandSummary({ preset, executable = 'llama-server.exe'
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
   };
   return <section className="s-card s-command">
-    <div className="s-command-title"><div><h2 className="s-section-title"><UiIcon name="terminal" />{t.command.title}</h2><p>{t.command.subtitle}</p></div><div className="s-command-toolbar"><select aria-label="Shell" value={shell} onChange={(event) => { if (commandDrafts.pending(preset.id)) { setError('切换命令格式前，请先识别并应用或恢复当前配置。'); return; } setShell(event.target.value as 'cmd' | 'powershell'); }}><option value="cmd">Windows CMD</option><option value="powershell">PowerShell</option></select><button type="button" className="s-icon-btn-sm" title={t.common.copy} aria-label={t.common.copy} onClick={() => navigator.clipboard.writeText(command)}><UiIcon name="copy" size={14} /></button></div></div>
+    <div className="s-command-title">
+      <div><h2 className="s-section-title"><UiIcon name="terminal" />{t.command.title}</h2><p>{t.command.subtitle}</p></div>
+      <div className="s-command-toolbar">
+        <div className="s-mode-switch" role="tablist" aria-label="Shell">
+          <button type="button" role="tab" aria-selected={shell === 'cmd'} className={shell === 'cmd' ? 'active' : ''} onClick={() => switchShell('cmd')}>CMD</button>
+          <button type="button" role="tab" aria-selected={shell === 'powershell'} className={shell === 'powershell' ? 'active' : ''} onClick={() => switchShell('powershell')}>PowerShell</button>
+        </div>
+        <button type="button" className={`s-icon-btn-sm ${copied ? 'is-copied' : ''}`} title={copied ? '已复制' : t.common.copy} aria-label={t.common.copy} onClick={() => void copyCommand()}>
+          <UiIcon name={copied ? 'check' : 'copy'} size={14} />
+        </button>
+      </div>
+    </div>
     <textarea spellCheck={false} value={command} aria-invalid={Boolean(error)} onChange={(event) => { const value = event.target.value; setCommand(value); try { commandDrafts.set(preset.id, { base: commandFor(preset, shell, displayExecutable), value, shell, stale: commandDrafts.get(preset.id)?.stale }); } catch {} if (error) setError(''); }} />
     {cachedDraft && cachedDraft.base !== cachedDraft.value && <p className="s-command-error" role="status">{t.command.pendingNotice}</p>}
     {cachedDraft?.stale && <p className="s-command-error" role="status">{t.command.staleNotice}</p>}

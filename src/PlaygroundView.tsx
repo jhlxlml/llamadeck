@@ -564,7 +564,7 @@ export default function PlaygroundView({
   return (
     <section className="s-card s-chat-shell">
       <div className="s-chat-top">
-        <div>
+        <div className="s-chat-title-wrap">
           <strong className="s-section-title">
             <UiIcon name="message" size={15} />
             {serverModels.length > 1 ? (
@@ -584,35 +584,60 @@ export default function PlaygroundView({
           </strong>
           <small>本机流式测试 · {state.endpoint}</small>
         </div>
-        <div className="s-chat-controls">
+        <div className="s-chat-top-actions">
           <div className="s-mode-switch" role="tablist" aria-label="测试台模式">
             <button type="button" role="tab" aria-selected={viewMode === 'chat'} className={viewMode === 'chat' ? 'active' : ''} onClick={() => setViewMode('chat')}>
-              对话
+              {t.chat.modeChat}
             </button>
             <button type="button" role="tab" aria-selected={viewMode === 'arena'} className={viewMode === 'arena' ? 'active' : ''} onClick={() => setViewMode('arena')}>
-              并排 A/B
+              {t.chat.modeArena}
             </button>
           </div>
-          <select
-            className="s-prompt-select"
-            aria-label="System Prompt 模板"
-            value=""
-            onChange={(event) => {
-              if (event.target.value) setSystemPrompt(event.target.value);
-            }}
-          >
-            <option value="">模板…</option>
-            {builtInPrompts.map((tpl) => (
-              <option key={tpl.label} value={tpl.value}>{tpl.label}</option>
-            ))}
-          </select>
-          <input
-            type="text"
-            value={systemPrompt}
-            onChange={(event) => setSystemPrompt(event.target.value)}
-            placeholder={t.chat.sysPromptPlaceholder}
-            aria-label={t.chat.sysPromptPlaceholder}
-          />
+          {viewMode === 'chat' && (
+            <>
+              <button type="button" className={devPanelOpen || jsonMode || toolsMode ? 'primary' : ''} onClick={() => setDevPanelOpen((p) => !p)} title="JSON Schema / Tool Calling">
+                <UiIcon name="wrench" size={13} />
+                {t.chat.jsonTools}
+              </button>
+              <button type="button" disabled={Boolean(streamingId) || benchmarking} onClick={() => void runBenchmark()}>
+                <UiIcon name="activity" size={14} />
+                {benchmarking ? t.chat.benching : t.chat.bench3}
+              </button>
+              {benchmarkHistory.length > 0 && (
+                <button type="button" onClick={() => setShowHistory((prev) => !prev)}>
+                  {t.chat.compare} ({benchmarkHistory.length})
+                </button>
+              )}
+              <button type="button" className="s-icon-btn-sm" title={t.chat.clearChat} aria-label={t.chat.clearChat} onClick={() => void clear()} disabled={!messages.length && !streamingId}>
+                <UiIcon name="trash" size={14} />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="s-chat-controls">
+        <select
+          className="s-prompt-select"
+          aria-label="System Prompt 模板"
+          value=""
+          onChange={(event) => {
+            if (event.target.value) setSystemPrompt(event.target.value);
+          }}
+        >
+          <option value="">模板…</option>
+          {builtInPrompts.map((tpl) => (
+            <option key={tpl.label} value={tpl.value}>{tpl.label}</option>
+          ))}
+        </select>
+        <input
+          type="text"
+          value={systemPrompt}
+          onChange={(event) => setSystemPrompt(event.target.value)}
+          placeholder={t.chat.sysPromptPlaceholder}
+          aria-label={t.chat.sysPromptPlaceholder}
+        />
+        {viewMode === 'chat' && (
           <label className="s-chat-param" title="采样温度">
             <span>Temp</span>
             <input
@@ -627,36 +652,20 @@ export default function PlaygroundView({
               }}
             />
           </label>
-          <label className="s-chat-param" title="最大生成 Token">
-            <span>Max</span>
-            <input
-              type="number"
-              step="64"
-              min="0"
-              value={maxTokens}
-              onChange={(event) => {
-                const v = Number(event.target.value);
-                if (Number.isFinite(v)) setMaxTokens(v);
-              }}
-            />
-          </label>
-          <button type="button" className={devPanelOpen || jsonMode || toolsMode ? 'primary' : ''} onClick={() => setDevPanelOpen((p) => !p)} title="JSON Schema 结构化输出与 Tool Calling 调试">
-            <UiIcon name="wrench" size={13} />
-            JSON / Tools
-          </button>
-          <button type="button" disabled={Boolean(streamingId) || benchmarking} onClick={() => void runBenchmark()}>
-            <UiIcon name="activity" size={14} />
-            {benchmarking ? t.chat.benching : t.chat.bench3}
-          </button>
-          {benchmarkHistory.length > 0 && (
-            <button type="button" onClick={() => setShowHistory((prev) => !prev)}>
-              {t.chat.compare} ({benchmarkHistory.length})
-            </button>
-          )}
-          <button type="button" className="s-icon-btn-sm" title={t.chat.clearChat} aria-label={t.chat.clearChat} onClick={() => void clear()} disabled={!messages.length && !streamingId}>
-            <UiIcon name="trash" size={14} />
-          </button>
-        </div>
+        )}
+        <label className="s-chat-param" title="最大生成 Token">
+          <span>Max</span>
+          <input
+            type="number"
+            step="64"
+            min="0"
+            value={maxTokens}
+            onChange={(event) => {
+              const v = Number(event.target.value);
+              if (Number.isFinite(v)) setMaxTokens(v);
+            }}
+          />
+        </label>
       </div>
 
       {viewMode === 'arena' ? (
@@ -725,7 +734,7 @@ export default function PlaygroundView({
       ) : (
       <>
       <div className="s-chat-sessions">
-        <button type="button" className="s-icon-btn-sm" title="新建对话" aria-label="新建对话" onClick={() => void startNewSession()}>
+        <button type="button" className="s-icon-btn-sm" title={t.chat.newSession} aria-label={t.chat.newSession} onClick={() => void startNewSession()}>
           <UiIcon name="plus" size={14} />
         </button>
         <div className="s-chat-session-list">
@@ -737,18 +746,18 @@ export default function PlaygroundView({
               <button
                 type="button"
                 className="s-preset-remove"
-                title="删除会话"
-                aria-label={`删除会话 ${s.title}`}
+                title={t.common.remove}
+                aria-label={`${t.common.remove} ${s.title}`}
                 onClick={() => void deleteSession(s.id)}
               >
                 <UiIcon name="close" size={12} />
               </button>
             </div>
           ))}
-          {!sessions.length && <span className="s-chat-session-empty">对话将自动保存至本地历史</span>}
+          {!sessions.length && <span className="s-chat-session-empty">{t.chat.sessionEmpty}</span>}
         </div>
         {messages.length > 0 && (
-          <button type="button" className="s-icon-btn-sm" title="复制为 Markdown" aria-label="复制为 Markdown" onClick={() => void exportMarkdown()}>
+          <button type="button" className="s-icon-btn-sm" title={t.chat.exportMd} aria-label={t.chat.exportMd} onClick={() => void exportMarkdown()}>
             <UiIcon name="copy" size={13} />
           </button>
         )}
@@ -758,14 +767,16 @@ export default function PlaygroundView({
         <div className="s-bench-history">
           <div className="s-bench-history-head">
             <strong>开发者调试（结构化输出 & Tool Calling）</strong>
-            <div className="s-settings-buttons">
-              <label className="s-chat-param">
-                <input type="checkbox" checked={jsonMode} onChange={(e) => setJsonMode(e.target.checked)} style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
-                <span>启用 JSON Schema</span>
+            <div className="s-dev-switches">
+              <label className="s-param-switch s-gpu-switch">
+                <input type="checkbox" checked={jsonMode} onChange={(e) => setJsonMode(e.target.checked)} />
+                <span aria-hidden="true" />
+                <em>JSON Schema</em>
               </label>
-              <label className="s-chat-param">
-                <input type="checkbox" checked={toolsMode} onChange={(e) => setToolsMode(e.target.checked)} style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
-                <span>启用 Tools</span>
+              <label className="s-param-switch s-gpu-switch">
+                <input type="checkbox" checked={toolsMode} onChange={(e) => setToolsMode(e.target.checked)} />
+                <span aria-hidden="true" />
+                <em>Tools</em>
               </label>
             </div>
           </div>

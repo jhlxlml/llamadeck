@@ -88,7 +88,24 @@ export default function ModelsView({ models, engines = [], query, directories, l
     }
   };
   return <>
-    <div className="s-toolbar"><input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={t.models.searchPlaceholder} aria-label={t.models.searchPlaceholder} /><select value={kindFilter} onChange={(event) => setKindFilter(event.target.value as typeof kindFilter)} aria-label={t.models.allKinds}><option value="all">{t.models.allKinds}</option><option value="model">主模型</option><option value="draft">Draft</option><option value="mmproj">视觉投影</option><option value="lora">LoRA</option></select><select value={quantFilter} onChange={(event) => setQuantFilter(event.target.value)} aria-label={t.models.allQuants}><option value="all">{t.models.allQuants}</option>{quantizations.map((quant) => <option key={quant} value={quant}>{quant}</option>)}</select>{allTags.length > 0 && <select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} aria-label={t.models.allTags}><option value="all">{t.models.allTags}</option>{allTags.map((tag) => <option key={tag} value={tag}>#{tag}</option>)}</select>}<select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} aria-label="排序方式"><option value="default">综合排序</option><option value="size-desc">体积从大到小</option><option value="size-asc">体积从小到大</option><option value="name">名称 A–Z</option></select><button className="s-toolbar-action s-icon-btn" title="GGUF 模型工具箱（量化 / 分片合并）" aria-label="GGUF 模型工具箱" onClick={() => setToolsOpen(true)}><UiIcon name="wrench" size={16} /></button><button className="s-toolbar-action s-icon-btn" title="在线下载 GGUF 模型" aria-label="在线下载 GGUF 模型" onClick={() => setDownloaderOpen(true)}><UiIcon name="download" size={16} /></button><button className="s-toolbar-action s-icon-btn" title={t.models.addDir} aria-label={t.models.addDir} onClick={onAddDirectory}><UiIcon name="folder-plus" size={16} /></button><button className="s-toolbar-action s-icon-btn" title={t.models.rescan} aria-label={t.models.rescan} onClick={onScan}><UiIcon name="refresh" size={16} /></button></div>
+    <div className="s-toolbar">
+      <div className="s-toolbar-search">
+        <UiIcon name="search" size={14} />
+        <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={t.models.searchPlaceholder} aria-label={t.models.searchPlaceholder} />
+      </div>
+      <div className="s-toolbar-filters">
+        <select value={kindFilter} onChange={(event) => setKindFilter(event.target.value as typeof kindFilter)} aria-label={t.models.allKinds}><option value="all">{t.models.allKinds}</option><option value="model">主模型</option><option value="draft">Draft</option><option value="mmproj">视觉投影</option><option value="lora">LoRA</option></select>
+        <select value={quantFilter} onChange={(event) => setQuantFilter(event.target.value)} aria-label={t.models.allQuants}><option value="all">{t.models.allQuants}</option>{quantizations.map((quant) => <option key={quant} value={quant}>{quant}</option>)}</select>
+        {allTags.length > 0 && <select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} aria-label={t.models.allTags}><option value="all">{t.models.allTags}</option>{allTags.map((tag) => <option key={tag} value={tag}>#{tag}</option>)}</select>}
+        <select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} aria-label={t.models.sortLabel}><option value="default">{t.models.sortDefault}</option><option value="size-desc">{t.models.sortSizeDesc}</option><option value="size-asc">{t.models.sortSizeAsc}</option><option value="name">{t.models.sortName}</option></select>
+      </div>
+      <div className="s-toolbar-actions">
+        <button type="button" className="s-toolbar-action s-icon-btn" title={t.models.toolbox} aria-label={t.models.toolbox} onClick={() => setToolsOpen(true)}><UiIcon name="wrench" size={16} /></button>
+        <button type="button" className="s-toolbar-action s-icon-btn" title={t.models.onlineDownload} aria-label={t.models.onlineDownload} onClick={() => setDownloaderOpen(true)}><UiIcon name="download" size={16} /></button>
+        <button type="button" className="s-toolbar-action s-icon-btn" title={t.models.addDir} aria-label={t.models.addDir} onClick={onAddDirectory}><UiIcon name="folder-plus" size={16} /></button>
+        <button type="button" className="s-toolbar-action s-icon-btn" title={t.models.rescan} aria-label={t.models.rescan} onClick={onScan}><UiIcon name="refresh" size={16} /></button>
+      </div>
+    </div>
     {models.length > 0 && (
       <div className="s-library-summary">
         <span><UiIcon name="hard-drive" size={13} />共 <strong>{models.length}</strong> 个文件 · 总计 <strong>{formatSize(totalSizeBytes)}</strong></span>

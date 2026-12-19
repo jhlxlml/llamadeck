@@ -163,10 +163,20 @@ export default function OfficialParameters({
         ))}
       </div>
       <div className="s-official-toolbar">
-      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.official.searchPlaceholder} />
-      <label><input type="checkbox" checked={showAll} onChange={(event) => setShowAll(event.target.checked)} /> {t.official.showAll}</label>
-      <button disabled={!engine || loading} onClick={() => void load(true)}>{loading ? t.official.reading : t.official.reloadHelp}</button>
-    </div>
+        <div className="s-toolbar-search">
+          <UiIcon name="search" size={14} />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.official.searchPlaceholder} />
+        </div>
+        <label className="s-param-switch s-gpu-switch">
+          <input type="checkbox" checked={showAll} onChange={(event) => setShowAll(event.target.checked)} />
+          <span aria-hidden="true" />
+          <em>{t.official.showAll}</em>
+        </label>
+        <button type="button" disabled={!engine || loading} onClick={() => void load(true)}>
+          <UiIcon name="refresh" size={14} />
+          {loading ? t.official.reading : t.official.reloadHelp}
+        </button>
+      </div>
     {!engine && <p className="s-param-message">{t.official.selectEngineHint}</p>}
     {engine && loadedEngineId !== engine.id && loading && <p className="s-param-message">正在读取 {engine.name} 支持的参数，不会阻塞页面操作…</p>}
     {error && <p className="s-param-error">读取失败：{error}</p>}

@@ -6,7 +6,7 @@ import ModelPicker from './ModelPicker';
 import UiIcon from './UiIcon';
 import { useI18n } from './i18n-context';
 import { computeAutoTuneRecommendation, computeMemoryEstimate, evaluateHardwareFit } from './auto-tune';
-import { inferSpeculativeType } from './command-model';
+import { applyCommand, inferSpeculativeType } from './command-model';
 
 const modelFamilyTemplates: {
   id: string;
@@ -184,10 +184,14 @@ export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]
   );
 }
 
-export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onClearEngine, onImport, onExport, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void; onAddEngine?: () => void; onAddModels?: () => void }) {
+export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onClearEngine, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
   const { t } = useI18n();
   const [lowerTab, setLowerTab] = useState<'params' | 'command' | 'both'>('both');
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
+  const [cmdModalOpen, setCmdModalOpen] = useState(false);
+  const [cmdText, setCmdText] = useState('');
+  const [cmdName, setCmdName] = useState('');
+  const [cmdError, setCmdError] = useState('');
   const field = (label: string, child: React.ReactNode, flag?: string) => (
     <label className="s-field">
       <span className="s-field-label">
@@ -301,6 +305,29 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
       // ignore clipboard errors
     }
   };
+  const createPresetFromCommand = () => {
+    const raw = cmdText.trim();
+    if (!raw) {
+      setCmdError('请粘贴完整的 llama-server 命令。');
+      return;
+    }
+    try {
+      const parsed = applyCommand(raw, { ...preset, id: crypto.randomUUID(), name: cmdName.trim() || '命令导入配置' });
+      const derivedName =
+        cmdName.trim() ||
+        parsed.modelPath?.split(/[\\/]/).pop()?.replace(/\.gguf$/i, '') ||
+        (parsed.launchMode === 'router' ? '多模型路由配置' : '命令导入配置');
+      const next: Preset = { ...parsed, id: crypto.randomUUID(), name: derivedName };
+      if (onCreateFromCommand) onCreateFromCommand(next);
+      else onChange(next);
+      setCmdModalOpen(false);
+      setCmdText('');
+      setCmdName('');
+      setCmdError('');
+    } catch (err) {
+      setCmdError(err instanceof Error ? err.message : String(err));
+    }
+  };
   return <>
     {needsSetup && (
       <div className="s-onboarding" role="region" aria-label="快速上手引导">
@@ -322,6 +349,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
       <div className="s-preset-actions">
         <button type="button" className="s-new-preset s-icon-btn-sm" title={t.launch.newPreset} aria-label={t.launch.newPreset} onClick={onNew}><UiIcon name="plus" size={15} /></button>
         <button type="button" className="s-new-preset s-icon-btn-sm" title={t.launch.duplicatePreset} aria-label={t.launch.duplicatePreset} onClick={onDuplicate}><UiIcon name="copy" size={14} /></button>
+        <button type="button" className="s-new-preset s-icon-btn-sm" title={t.launch.fromCommand} aria-label={t.launch.fromCommand} onClick={() => { setCmdError(''); setCmdModalOpen(true); }}><UiIcon name="terminal" size={14} /></button>
       </div>
       <div className="s-preset-list" role="tablist" aria-label={t.launch.presetName}>
         {presets.map((item) => {
@@ -370,8 +398,8 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
           <div className="s-settings-buttons">
             <select
               className="s-prompt-select"
-              aria-label="套用模型家族推荐参数"
-              title="一键套用主流模型家族最佳实践采样参数"
+              aria-label={t.launch.templateMenu}
+              title={t.launch.templateMenu}
               value=""
               onChange={(event) => {
                 const tpl = modelFamilyTemplates.find((item) => item.id === event.target.value);
@@ -380,7 +408,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
                 setTuneNote(`已套用「${tpl.label}」推荐参数`);
               }}
             >
-              <option value="">推荐模板…</option>
+              <option value="">{t.launch.templateMenu}</option>
               {modelFamilyTemplates.map((tpl) => (
                 <option key={tpl.id} value={tpl.id}>{tpl.label}</option>
               ))}
@@ -463,7 +491,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
             )}
             {suggestedDflash && (
               <div className="s-asset-hint" role="status">
-                <span className="s-asset-hint-text"><UiIcon name="zap" size={15} /><span>检测到同目录 DFlash 加速模型：<strong>{suggestedDflash.name}</strong></span></span>
+                <span className="s-asset-hint-text"><UiIcon name="zap" size={15} /><span>{t.launch.dflashHint}<strong>{suggestedDflash.name}</strong></span></span>
                 <button
                   type="button"
                   onClick={() =>
@@ -476,7 +504,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
                     })
                   }
                 >
-                  一键绑定 DFlash
+                  {t.launch.bindDflash}
                 </button>
               </div>
             )}
@@ -593,7 +621,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
                 onClick={applyAutoTune}
               >
                 <UiIcon name="sparkles" size={13} />
-                <span>智能推荐</span>
+                <span>{t.launch.smartTune}</span>
               </button>
             </div>
             <div className="s-mem-budget-sub">
@@ -751,17 +779,24 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
                   </select>,
                   '--spec-type',
                 )}
-                <label className="s-tray-toggle" title="叠加 ngram-mod 与 ngram-map-k4v，零显存开销进一步加速代码与重复文本">
-                  <input
-                    type="checkbox"
-                    checked={ngramStacked}
-                    onChange={(event) => onChange({ ...preset, speculativeType: buildSpec(baseSpec, event.target.checked) })}
-                  />
-                  <span>叠加 N-Gram 零显存加速（+ngram-mod,ngram-map-k4v）</span>
-                </label>
+                <div className="s-inline-toggle" title={t.launch.ngramStackDesc}>
+                  <div className="s-setting-row-text">
+                    <strong>{t.launch.ngramStack}</strong>
+                    <small>{t.launch.ngramStackDesc}</small>
+                  </div>
+                  <label className="s-param-switch">
+                    <input
+                      type="checkbox"
+                      aria-label={t.launch.ngramStack}
+                      checked={ngramStacked}
+                      onChange={(event) => onChange({ ...preset, speculativeType: buildSpec(baseSpec, event.target.checked) })}
+                    />
+                    <span aria-hidden="true" />
+                  </label>
+                </div>
                 <div className="s-grid-2">
                   <div className="s-field">
-                    <span className="s-field-label"><span>Draft 块上限</span><code className="s-field-flag">--spec-draft-n-max</code></span>
+                    <span className="s-field-label"><span>{t.launch.draftMaxLabel}</span><code className="s-field-flag">--spec-draft-n-max</code></span>
                     <input
                       type="number"
                       min="1"
@@ -788,7 +823,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
                     </div>
                   </div>
                   <div className="s-field">
-                    <span className="s-field-label"><span>Draft GPU 层数</span><code className="s-field-flag">-ngld</code></span>
+                    <span className="s-field-label"><span>{t.launch.draftGpuLabel}</span><code className="s-field-flag">-ngld</code></span>
                     <input
                       type="number"
                       placeholder="默认（推荐 -1 全卸载）"
@@ -889,13 +924,13 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
         )}
         <div className="s-endpoint-summary">
           <div className="s-endpoint-row">
-            <span>API 地址</span>
+            <span>{t.launch.endpointUrl}</span>
             <div className="s-endpoint-val">
               <code title={`${endpointBase}/v1`}>{endpointBase}/v1</code>
               <button
                 type="button"
                 className="s-endpoint-copy"
-                title={copiedEndpoint ? '已复制' : t.common.copy}
+                title={copiedEndpoint ? '✓' : t.common.copy}
                 aria-label={t.common.copy}
                 onClick={() => void copyEndpoint()}
               >
@@ -904,19 +939,19 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
             </div>
           </div>
           <div className="s-endpoint-row">
-            <span>当前模式</span>
+            <span>{t.launch.endpointMode}</span>
             <strong title={preset.launchMode === 'router' ? (preset.modelsDir || '') : (selectedModel?.name || '')}>
               {preset.launchMode === 'router'
-                ? `${t.launch.routerMode} · 上限 ${preset.modelsMax ?? 2}`
-                : `${t.launch.singleMode} · ${selectedModel ? selectedModel.name : '未选模型'}`}
+                ? `${t.launch.routerMode} · ${preset.modelsMax ?? 2}`
+                : `${t.launch.singleMode} · ${selectedModel ? selectedModel.name : '—'}`}
             </strong>
           </div>
           <div className="s-endpoint-row">
-            <span>访问范围</span>
-            <strong>{preset.host === '0.0.0.0' ? '局域网可访问' : '仅本机回环'}</strong>
+            <span>{t.launch.endpointScope}</span>
+            <strong>{preset.host === '0.0.0.0' ? t.launch.scopeLan : t.launch.scopeLocal}</strong>
           </div>
           <div className="s-endpoint-row">
-            <span>运行状态</span>
+            <span>{t.launch.endpointStatus}</span>
             <span className={`s-endpoint-badge ${state.phase}`}>
               {state.phase === 'ready' ? '运行中' : state.phase === 'starting' ? '启动中' : state.phase === 'failed' ? '异常' : '未启动'}
             </span>
@@ -933,5 +968,33 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
     </div>
     {(lowerTab === 'both' || lowerTab === 'params') && <OfficialParameters engine={engines.find((engine) => engine.id === preset.engineId)} preset={preset} onChange={onChange} />}
     {(lowerTab === 'both' || lowerTab === 'command') && <CommandSummary key={preset.id} preset={preset} executable={engines.find((engine) => engine.id === preset.engineId)?.executablePath || 'llama-server.exe'} onApply={onChange} />}
+    {cmdModalOpen && (
+      <div className="s-model-modal" role="dialog" aria-modal="true" aria-label={t.launch.fromCommand} onClick={() => setCmdModalOpen(false)}>
+        <section className="s-shortcuts-modal" onClick={(e) => e.stopPropagation()}>
+          <header>
+            <div>
+              <h2>{t.launch.fromCommandTitle}</h2>
+              <p>{t.launch.fromCommandDesc}</p>
+            </div>
+            <button type="button" className="s-close" aria-label={t.common.cancel} onClick={() => setCmdModalOpen(false)}>
+              <UiIcon name="close" size={18} />
+            </button>
+          </header>
+          <label className="s-field">
+            <span className="s-field-label"><span>{t.launch.presetName}</span></span>
+            <input type="text" value={cmdName} placeholder={t.launch.presetNamePlaceholder} onChange={(e) => setCmdName(e.target.value)} />
+          </label>
+          <label className="s-field">
+            <span className="s-field-label"><span>llama-server CLI</span></span>
+            <textarea rows={5} spellCheck={false} value={cmdText} placeholder={t.launch.fromCommandPlaceholder} onChange={(e) => { setCmdText(e.target.value); if (cmdError) setCmdError(''); }} />
+          </label>
+          {cmdError && <small className="s-command-error">{cmdError}</small>}
+          <div className="s-command-actions">
+            <button type="button" onClick={() => setCmdModalOpen(false)}>{t.common.cancel}</button>
+            <button type="button" className="primary" onClick={createPresetFromCommand}>{t.launch.createPresetBtn}</button>
+          </div>
+        </section>
+      </div>
+    )}
   </>;
 }

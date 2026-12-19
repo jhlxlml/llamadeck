@@ -548,8 +548,8 @@
   justify-content: space-between;
   gap: 16px;
   max-width: 1220px;
-  margin: 0 auto 20px;
-  padding: 20px 0 16px;
+  margin: 0 auto 18px;
+  padding: 36px 0 14px;
   background: color-mix(in srgb, var(--bg) 86%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
@@ -743,9 +743,11 @@
 }
 .s-preflight.ok .s-preflight-summary {
   cursor: default;
-  border-color: var(--line);
-  background: var(--panel);
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
   color: var(--success-ink);
+  font-size: 12.5px;
 }
 .s-preflight.has-problems .s-preflight-summary {
   border-color: color-mix(in srgb, var(--warning) 40%, var(--line));
@@ -1766,10 +1768,45 @@
    Models Library View
    ============================================================================ */
 .s-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 140px 140px auto auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
+}
+.s-toolbar-search {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 180px;
+  display: flex;
+  align-items: center;
+}
+.s-toolbar-search > svg {
+  position: absolute;
+  left: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.s-toolbar-search input {
+  padding-left: 33px;
+}
+.s-toolbar-filters {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.s-toolbar-filters select {
+  width: auto;
+  min-width: 108px;
+  max-width: 144px;
+}
+.s-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
 }
 .s-paths {
   display: flex;
@@ -2332,8 +2369,11 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  padding-bottom: 12px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--line);
+}
+.s-chat-title-wrap {
+  min-width: 0;
 }
 .s-chat-top .s-section-title {
   margin: 0;
@@ -2344,16 +2384,47 @@
   color: var(--muted);
   margin-top: 2px;
 }
+.s-chat-top-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.s-chat-top-actions > button {
+  min-height: var(--h-sm);
+  height: var(--h-sm);
+  padding: 0 10px;
+  font-size: var(--text-xs);
+}
+.s-chat-top-actions > button.s-icon-btn-sm {
+  padding: 0;
+}
 .s-chat-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  flex: 1;
-  max-width: 480px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
 }
-.s-chat-controls input {
-  min-height: 34px;
-  font-size: 12.5px;
+.s-chat-controls > input[type="text"] {
+  flex: 1 1 200px;
+  min-width: 140px;
+}
+.s-dev-switches {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+.s-inline-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel);
 }
 .s-chat-messages {
   flex: 1;
@@ -2693,7 +2764,7 @@
 /* Immersive Frameless Titlebar Drag Regions & Native Overlay Spacing */
 .s-logo { -webkit-app-region: drag; }
 .s-logo :is(button, a, input) { -webkit-app-region: no-drag; }
-.s-header { -webkit-app-region: drag; padding-right: 144px; }
+.s-header { -webkit-app-region: drag; }
 .s-header :is(button, a, input, select, details, summary) { -webkit-app-region: no-drag; }
 
 /* Page Transition & Skeleton Shimmer */
@@ -2893,11 +2964,15 @@
   .s-header-actions {
     justify-content: flex-start;
   }
-  .s-toolbar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .s-toolbar-filters,
+  .s-toolbar-actions {
+    width: 100%;
+    justify-content: flex-start;
+    margin-left: 0;
   }
-  .s-toolbar input {
-    grid-column: 1 / -1;
+  .s-toolbar-filters select {
+    flex: 1 1 120px;
+    max-width: none;
   }
   .s-models article {
     flex-wrap: wrap;
@@ -3342,7 +3417,7 @@
 .s-release-asset-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace; }
 .s-release-asset-row small { color: var(--muted); white-space: nowrap; }
 .simple-app .s-release-asset-row button { min-height: 26px; padding: 3px 9px; font-size: 11.5px; }
-.s-prompt-select { width: auto; max-width: 110px; min-height: 34px; height: 34px; padding: 4px 8px; font-size: 12px; }
+.simple-app .s-prompt-select { width: auto; max-width: 124px; min-height: 34px; height: 34px; padding: 0 8px; font-size: var(--text-xs); }
 
 /* Unified same-level control heights across toolbars & panels */
 .s-chat-controls :is(input, select, button) { min-height: var(--h-sm); height: var(--h-sm); }
@@ -3352,7 +3427,60 @@
 .s-preset-bar :is(button, input) { min-height: var(--h-sm); height: var(--h-sm); }
 .s-command-toolbar :is(select, button) { min-height: var(--h-sm); height: var(--h-sm); }
 .s-monitor-controls :is(button) { min-height: var(--h-sm); height: var(--h-sm); }
-.s-monitor-controls .s-mode-switch button { min-height: var(--h-xs); height: var(--h-xs); }
+.s-monitor-controls .s-mode-switch button,
+.s-chat-top-actions .s-mode-switch button,
+.s-command-toolbar .s-mode-switch button { min-height: var(--h-xs); height: var(--h-xs); }
+.simple-app .s-connect-bar button { min-height: 28px; height: 28px; padding: 0 10px; font-size: 12px; }
+
+/* Studio Micro-Craft: Slim Scrollbars, Tactile Press, Smooth Modals & Hover Polish */
+.simple-app *::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+.simple-app *::-webkit-scrollbar-track {
+  background: transparent;
+}
+.simple-app *::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 28%, transparent);
+  border-radius: 999px;
+}
+.simple-app *::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--muted) 48%, transparent);
+}
+.simple-app button:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.simple-app :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  outline-offset: 1px;
+}
+.s-model-modal {
+  backdrop-filter: blur(5px);
+}
+@keyframes s-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.s-model-modal > section {
+  animation: s-modal-in 0.14s ease-out;
+}
+.s-param-row {
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+.s-param-row:hover {
+  border-color: var(--line-strong);
+}
+.simple-app button.is-copied {
+  border-color: color-mix(in srgb, var(--success) 42%, var(--line));
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
 .s-monitor-hero, .s-monitor-bottom, .s-spark-grid, .s-gpu-grid, .s-telemetry-grid { align-items: stretch; }
 .s-hw-card, .s-gpu-card, .s-metric-card, .s-spark-card { height: 100%; }
 
