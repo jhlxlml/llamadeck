@@ -327,6 +327,7 @@ export default function ServerView({
                 {liveSpeed.promptTps ? `Prompt ${liveSpeed.promptTps.toFixed(1)} tok/s` : '等待 Prompt 计时'}
                 {liveSpeed.requests ? ` · 累计 ${liveSpeed.requests} 次请求 · 均值 ${liveSpeed.avgEvalTps ?? liveSpeed.evalTps} tok/s` : ''}
                 {liveSpeed.totalEvalTokens ? ` · 生成 ${liveSpeed.totalEvalTokens.toLocaleString()} tok` : ''}
+                {typeof liveSpeed.draftAcceptRate === 'number' ? ` · Draft 接受率 ${liveSpeed.draftAcceptRate}%` : ''}
               </small>
             </div>
           )}

@@ -5,6 +5,7 @@ export type LiveSpeed = {
   requests?: number;
   totalPromptTokens?: number;
   totalEvalTokens?: number;
+  draftAcceptRate?: number;
   history?: number[];
   updatedAt?: number;
 };
@@ -44,6 +45,15 @@ function parseSpeed(chunk: string) {
       updatedAt: Date.now(),
     };
     changed = true;
+  }
+  const acceptPctMatch = chunk.match(/(?:accept(?:ed|ance)?(?:\s+rate)?\s*[:=]\s*|\()([0-9]+(?:\.[0-9]+)?)\s*%/i);
+  const draftContext = /(?:draft|speculat)/i.test(chunk);
+  if (draftContext && acceptPctMatch) {
+    const pct = Number(acceptPctMatch[1]);
+    if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+      speed = { ...speed, draftAcceptRate: Number(pct.toFixed(1)), updatedAt: Date.now() };
+      changed = true;
+    }
   }
   if (changed) speedListeners.forEach((listener) => listener());
 }

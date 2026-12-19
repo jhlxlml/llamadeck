@@ -1,12 +1,14 @@
 const aliases = {
-  '-m': '--model', '-md': '--model-draft', '-c': '--ctx-size', '-ngl': '--gpu-layers', '--n-gpu-layers': '--gpu-layers', '-fa': '--flash-attn',
+  '-m': '--model', '-md': '--model-draft', '--spec-draft-model': '--model-draft', '-c': '--ctx-size', '-ngl': '--gpu-layers', '--n-gpu-layers': '--gpu-layers', '-fa': '--flash-attn',
+  '-ngld': '--gpu-layers-draft', '--n-gpu-layers-draft': '--gpu-layers-draft', '--spec-draft-ngl': '--gpu-layers-draft',
+  '--draft-max': '--spec-draft-n-max', '--draft-n': '--spec-draft-n-max',
   '-ctk': '--cache-type-k', '-ctv': '--cache-type-v', '-b': '--batch-size',
   '-ub': '--ubatch-size', '-t': '--threads', '-tb': '--threads-batch',
   '-n': '--n-predict', '--predict': '--n-predict', '-np': '--parallel', '--temperature': '--temp', '-lm': '--load-mode', '-rea': '--reasoning', '-ot': '--override-tensor',
 };
 
 const managedFlags = new Set([
-  '--model', '--models-dir', '--models-max', '--model-draft', '--spec-type', '--host', '--port', '--ctx-size', '--gpu-layers',
+  '--model', '--models-dir', '--models-max', '--model-draft', '--spec-type', '--spec-draft-n-max', '--gpu-layers-draft', '--host', '--port', '--ctx-size', '--gpu-layers',
   '--parallel', '--temp', '--api-key', '--mmproj', '--lora', '--lora-scaled', '--flash-attn', '--cache-type-k',
   '--cache-type-v', '--batch-size', '--ubatch-size', '--threads', '--threads-batch', '--n-predict',
   '--top-k', '--top-p', '--min-p', '--dry-multiplier', '--load-mode', '--reasoning',
@@ -14,9 +16,19 @@ const managedFlags = new Set([
 ]);
 
 const structuredFlags = new Set([
-  '--model', '--model-draft', '--spec-type', '--ctx-size', '--gpu-layers', '--parallel', '--temp',
+  '--model', '--model-draft', '--spec-type', '--spec-draft-n-max', '--gpu-layers-draft', '--ctx-size', '--gpu-layers', '--parallel', '--temp',
   '--host', '--port', '--api-key', '--mmproj', '--lora',
 ]);
+
+function inferSpeculativeType(filePath) {
+  const name = String(filePath || '').toLowerCase();
+  if (/(?:^|[-_.\\/])dflash[-_]?v?2(?:[-_.]|$)/.test(name)) return 'draft-dflash2';
+  if (/(?:^|[-_.\\/])dflash(?:[-_.]|$)/.test(name)) return 'draft-dflash';
+  if (/(?:^|[-_.\\/])dspark(?:[-_.]|$)/.test(name)) return 'draft-dspark';
+  if (/(?:^|[-_.\\/])eagle\d*(?:[-_.]|$)/.test(name)) return 'draft-eagle3';
+  if (/(?:^|[-_.\\/])mtp(?:[-_.]|$)/.test(name)) return 'draft-mtp';
+  return 'draft-simple';
+}
 
 const passthroughFlags = new Set([
   '--flash-attn', '--cache-type-k', '--cache-type-v', '--batch-size', '--ubatch-size', '--threads',
@@ -94,7 +106,15 @@ function buildServerArguments(preset) {
   }
 
   if (!isRouter) {
-    if (preset.draftModelPath) args.push('--model-draft', preset.draftModelPath, '--spec-type', preset.speculativeType || '');
+    if (preset.draftModelPath) {
+      args.push('--model-draft', preset.draftModelPath, '--spec-type', preset.speculativeType || inferSpeculativeType(preset.draftModelPath));
+      if (Number.isInteger(Number(preset.draftMax)) && Number(preset.draftMax) > 0) {
+        args.push('--spec-draft-n-max', String(Number(preset.draftMax)));
+      }
+      if (preset.draftGpuLayers !== undefined && preset.draftGpuLayers !== null && preset.draftGpuLayers !== '' && Number.isInteger(Number(preset.draftGpuLayers))) {
+        args.push('--gpu-layers-draft', String(Number(preset.draftGpuLayers)));
+      }
+    }
     if (preset.mmprojPath) args.push('--mmproj', preset.mmprojPath);
     const loraScales = preset.loraScales || {};
     for (const lora of preset.loraPaths || []) {
@@ -164,6 +184,7 @@ module.exports = {
   canonicalFlag,
   findConflictingArgument,
   formatCommand,
+  inferSpeculativeType,
   managedFlags,
   normalizeOfficialArgs,
   splitArguments,

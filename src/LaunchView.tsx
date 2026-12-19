@@ -6,6 +6,107 @@ import ModelPicker from './ModelPicker';
 import UiIcon from './UiIcon';
 import { useI18n } from './i18n-context';
 import { computeAutoTuneRecommendation, computeMemoryEstimate, evaluateHardwareFit } from './auto-tune';
+import { inferSpeculativeType } from './command-model';
+
+const modelFamilyTemplates: {
+  id: string;
+  label: string;
+  apply: (p: Preset) => Preset;
+}[] = [
+  {
+    id: 'qwen3-think',
+    label: 'Qwen3 思考模式',
+    apply: (p) => ({
+      ...p,
+      temperature: 0.6,
+      officialArgs: {
+        ...p.officialArgs,
+        '--temp': { enabled: true, value: '0.6' },
+        '--top-p': { enabled: true, value: '0.95', takesValue: true },
+        '--top-k': { enabled: true, value: '20', takesValue: true },
+        '--min-p': { enabled: true, value: '0', takesValue: true },
+        '--flash-attn': { enabled: true, value: 'on', takesValue: false },
+      },
+    }),
+  },
+  {
+    id: 'qwen3-fast',
+    label: 'Qwen3 非思考 / 日常',
+    apply: (p) => ({
+      ...p,
+      temperature: 0.7,
+      officialArgs: {
+        ...p.officialArgs,
+        '--temp': { enabled: true, value: '0.7' },
+        '--top-p': { enabled: true, value: '0.8', takesValue: true },
+        '--top-k': { enabled: true, value: '20', takesValue: true },
+        '--min-p': { enabled: true, value: '0', takesValue: true },
+        '--flash-attn': { enabled: true, value: 'on', takesValue: false },
+      },
+    }),
+  },
+  {
+    id: 'deepseek-r1',
+    label: 'DeepSeek-R1 推理',
+    apply: (p) => ({
+      ...p,
+      temperature: 0.6,
+      officialArgs: {
+        ...p.officialArgs,
+        '--temp': { enabled: true, value: '0.6' },
+        '--top-p': { enabled: true, value: '0.95', takesValue: true },
+        '--flash-attn': { enabled: true, value: 'on', takesValue: false },
+      },
+    }),
+  },
+  {
+    id: 'gemma3',
+    label: 'Gemma-3 推荐',
+    apply: (p) => ({
+      ...p,
+      temperature: 1.0,
+      officialArgs: {
+        ...p.officialArgs,
+        '--temp': { enabled: true, value: '1.0' },
+        '--top-p': { enabled: true, value: '0.95', takesValue: true },
+        '--top-k': { enabled: true, value: '64', takesValue: true },
+        '--min-p': { enabled: true, value: '0.01', takesValue: true },
+        '--flash-attn': { enabled: true, value: 'on', takesValue: false },
+      },
+    }),
+  },
+  {
+    id: 'coding',
+    label: '编程 / 低温度精准',
+    apply: (p) => ({
+      ...p,
+      temperature: 0.2,
+      officialArgs: {
+        ...p.officialArgs,
+        '--temp': { enabled: true, value: '0.2' },
+        '--top-p': { enabled: true, value: '0.9', takesValue: true },
+        '--min-p': { enabled: true, value: '0.05', takesValue: true },
+        '--repeat-penalty': { enabled: true, value: '1.05', takesValue: true },
+        '--flash-attn': { enabled: true, value: 'on', takesValue: false },
+      },
+    }),
+  },
+  {
+    id: 'dflash-turbo',
+    label: 'DFlash 极速模式',
+    apply: (p) => ({
+      ...p,
+      draftMax: 15,
+      draftGpuLayers: -1,
+      officialArgs: {
+        ...p.officialArgs,
+        '--flash-attn': { enabled: true, value: 'on', takesValue: false },
+        '--cache-type-k': { enabled: true, value: 'q8_0', takesValue: true },
+        '--cache-type-v': { enabled: true, value: 'q8_0', takesValue: true },
+      },
+    }),
+  },
+];
 
 function NumericInput({
   value,
@@ -169,6 +270,15 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
       (asset) => asset.kind === 'mmproj' && asset.path.replace(/[\\/][^\\/]+$/, '').toLowerCase() === modelDir,
     );
   })();
+  const suggestedDflash = (() => {
+    if (!selectedModel || preset.draftModelPath) return undefined;
+    const modelDir = selectedModel.path.replace(/[\\/][^\\/]+$/, '').toLowerCase();
+    return draftModels.find(
+      (draft) =>
+        draft.path.replace(/[\\/][^\\/]+$/, '').toLowerCase() === modelDir &&
+        /(?:^|[-_.])dflash/i.test(draft.name),
+    );
+  })();
   const memEst = computeMemoryEstimate(selectedModel, preset);
   const { weightMB, kvMB, totalMB: totalEstMB, exactKv } = memEst;
   const hwFit = evaluateHardwareFit(memEst, hardware);
@@ -257,7 +367,25 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
       <section className="s-card s-core">
         <div className="s-section-heading">
           <h2 className="s-section-title"><UiIcon name="sliders" />{t.launch.coreConfig}</h2>
-          <div className="s-mode-switch" role="tablist" aria-label="Launch mode">
+          <div className="s-settings-buttons">
+            <select
+              className="s-prompt-select"
+              aria-label="套用模型家族推荐参数"
+              title="一键套用主流模型家族最佳实践采样参数"
+              value=""
+              onChange={(event) => {
+                const tpl = modelFamilyTemplates.find((item) => item.id === event.target.value);
+                if (!tpl) return;
+                onChange(tpl.apply(preset));
+                setTuneNote(`已套用「${tpl.label}」推荐参数`);
+              }}
+            >
+              <option value="">推荐模板…</option>
+              {modelFamilyTemplates.map((tpl) => (
+                <option key={tpl.id} value={tpl.id}>{tpl.label}</option>
+              ))}
+            </select>
+            <div className="s-mode-switch" role="tablist" aria-label="Launch mode">
             <button
               type="button"
               role="tab"
@@ -276,6 +404,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
             >
               {t.launch.routerMode}
             </button>
+            </div>
           </div>
         </div>
         {field(
@@ -329,6 +458,25 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
                 <span className="s-asset-hint-text"><UiIcon name="sparkles" size={15} /><span>{t.launch.mmprojHint}<strong>{suggestedMmproj.name}</strong></span></span>
                 <button type="button" onClick={() => onChange({ ...preset, mmprojPath: suggestedMmproj.path })}>
                   {t.launch.bindMmproj}
+                </button>
+              </div>
+            )}
+            {suggestedDflash && (
+              <div className="s-asset-hint" role="status">
+                <span className="s-asset-hint-text"><UiIcon name="zap" size={15} /><span>检测到同目录 DFlash 加速模型：<strong>{suggestedDflash.name}</strong></span></span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      ...preset,
+                      draftModelPath: suggestedDflash.path,
+                      speculativeType: inferSpeculativeType(suggestedDflash.path),
+                      draftMax: preset.draftMax || 15,
+                      draftGpuLayers: preset.draftGpuLayers ?? -1,
+                    })
+                  }
+                >
+                  一键绑定 DFlash
                 </button>
               </div>
             )}
@@ -547,8 +695,131 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
                 )}
               </div>,
             )}
-            {field('Draft / Speculative 模型', <select value={preset.draftModelPath || ''} onChange={(event) => onChange({ ...preset, draftModelPath: event.target.value, speculativeType: event.target.value ? (preset.speculativeType || 'draft-simple') : 'none' })}><option value="">不使用</option>{draftModels.map((model) => <option key={model.path} value={model.path}>{model.name}</option>)}</select>)}
-            {preset.draftModelPath && field('Draft 类型', <select value={preset.speculativeType || 'draft-simple'} onChange={(event) => onChange({ ...preset, speculativeType: event.target.value as Preset['speculativeType'] })}><option value="draft-simple">Draft simple</option><option value="draft-eagle3">Eagle3</option><option value="draft-mtp">MTP</option><option value="draft-dflash">DFlash</option><option value="draft-dspark">DSpark</option></select>)}
+            {field(
+              'Draft / Speculative 模型',
+              <select
+                value={preset.draftModelPath || ''}
+                onChange={(event) => {
+                  const nextPath = event.target.value;
+                  if (!nextPath) {
+                    onChange({ ...preset, draftModelPath: '', speculativeType: 'none', draftMax: undefined, draftGpuLayers: undefined });
+                    return;
+                  }
+                  const inferred = inferSpeculativeType(nextPath);
+                  const isDflash = inferred === 'draft-dflash' || inferred === 'draft-dflash2';
+                  onChange({
+                    ...preset,
+                    draftModelPath: nextPath,
+                    speculativeType: inferred,
+                    ...(isDflash ? { draftMax: preset.draftMax || 15, draftGpuLayers: preset.draftGpuLayers ?? -1 } : {}),
+                  });
+                }}
+              >
+                <option value="">不使用</option>
+                {draftModels.map((model) => (
+                  <option key={model.path} value={model.path}>{model.name}</option>
+                ))}
+              </select>,
+            )}
+            {preset.draftModelPath && (() => {
+              const rawSpec = preset.speculativeType || 'draft-simple';
+              const baseSpec = rawSpec.split(',')[0] || 'draft-simple';
+              const ngramStacked = rawSpec.includes('ngram-mod');
+              const buildSpec = (base: string, withNgram: boolean) => (withNgram ? `${base},ngram-mod,ngram-map-k4v` : base);
+              return (
+              <>
+                {field(
+                  'Draft 类型',
+                  <select
+                    value={baseSpec}
+                    onChange={(event) => {
+                      const nextBase = event.target.value;
+                      const isDflash = nextBase === 'draft-dflash' || nextBase === 'draft-dflash2';
+                      onChange({
+                        ...preset,
+                        speculativeType: buildSpec(nextBase, ngramStacked),
+                        ...(isDflash ? { draftMax: preset.draftMax || 15, draftGpuLayers: preset.draftGpuLayers ?? -1 } : {}),
+                      });
+                    }}
+                  >
+                    <option value="draft-simple">Draft simple</option>
+                    <option value="draft-dflash">DFlash (draft-dflash)</option>
+                    <option value="draft-dflash2">DFlash2 (draft-dflash2)</option>
+                    <option value="draft-eagle3">Eagle3</option>
+                    <option value="draft-mtp">MTP</option>
+                    <option value="draft-dspark">DSpark</option>
+                  </select>,
+                  '--spec-type',
+                )}
+                <label className="s-tray-toggle" title="叠加 ngram-mod 与 ngram-map-k4v，零显存开销进一步加速代码与重复文本">
+                  <input
+                    type="checkbox"
+                    checked={ngramStacked}
+                    onChange={(event) => onChange({ ...preset, speculativeType: buildSpec(baseSpec, event.target.checked) })}
+                  />
+                  <span>叠加 N-Gram 零显存加速（+ngram-mod,ngram-map-k4v）</span>
+                </label>
+                <div className="s-grid-2">
+                  <div className="s-field">
+                    <span className="s-field-label"><span>Draft 块上限</span><code className="s-field-flag">--spec-draft-n-max</code></span>
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder="默认（DFlash 推荐 15）"
+                      value={preset.draftMax ?? ''}
+                      onChange={(event) => {
+                        const raw = event.target.value.trim();
+                        if (!raw) { onChange({ ...preset, draftMax: undefined }); return; }
+                        const val = Number(raw);
+                        if (Number.isInteger(val) && val > 0) onChange({ ...preset, draftMax: val });
+                      }}
+                    />
+                    <div className="s-quick-chips">
+                      {[7, 15, 31].map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          className={`s-chip ${preset.draftMax === val ? 'active' : ''}`}
+                          onClick={() => onChange({ ...preset, draftMax: val })}
+                        >
+                          {val}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="s-field">
+                    <span className="s-field-label"><span>Draft GPU 层数</span><code className="s-field-flag">-ngld</code></span>
+                    <input
+                      type="number"
+                      placeholder="默认（推荐 -1 全卸载）"
+                      value={preset.draftGpuLayers ?? ''}
+                      onChange={(event) => {
+                        const raw = event.target.value.trim();
+                        if (!raw) { onChange({ ...preset, draftGpuLayers: undefined }); return; }
+                        const val = Number(raw);
+                        if (Number.isInteger(val)) onChange({ ...preset, draftGpuLayers: val });
+                      }}
+                    />
+                    <div className="s-quick-chips">
+                      {[
+                        [-1, '全卸载 (-1)'],
+                        [0, '仅 CPU (0)'],
+                      ].map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          className={`s-chip ${preset.draftGpuLayers === val ? 'active' : ''}`}
+                          onClick={() => onChange({ ...preset, draftGpuLayers: Number(val) })}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </>
+              );
+            })()}
             {field('附加参数', <textarea value={preset.extraArgs} onChange={(event) => onChange({ ...preset, extraArgs: event.target.value })} />)}
             <div className="s-field">
               <div className="s-gpu-header">

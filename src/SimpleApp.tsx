@@ -9,7 +9,7 @@ import ConfirmDialog from './ConfirmDialog';
 import ToastContainer from './ToastContainer';
 import CommandPalette, { type PaletteAction } from './CommandPalette';
 import UiIcon from './UiIcon';
-import { normalizeOfficialArgs } from './command-model';
+import { inferSpeculativeType, normalizeOfficialArgs } from './command-model';
 import { diagnoseFailure } from './startup-diagnostics';
 import { runtimeLogs } from './runtime-log-store';
 import { commandDrafts } from './command-drafts';
@@ -408,7 +408,16 @@ export default function SimpleApp() {
   const useModelAsset = async (model: Model) => {
     const kind = model.kind || 'model';
     if (kind === 'mmproj') setPreset({ ...preset, mmprojPath: model.path });
-    else if (kind === 'draft') setPreset({ ...preset, draftModelPath: model.path, speculativeType: preset.speculativeType || 'draft-simple' });
+    else if (kind === 'draft') {
+      const inferred = inferSpeculativeType(model.path);
+      const isDflash = inferred === 'draft-dflash' || inferred === 'draft-dflash2';
+      setPreset({
+        ...preset,
+        draftModelPath: model.path,
+        speculativeType: inferred,
+        ...(isDflash ? { draftMax: preset.draftMax || 15, draftGpuLayers: preset.draftGpuLayers ?? -1 } : {}),
+      });
+    }
     else if (kind === 'lora') setPreset({ ...preset, loraPaths: [model.path] });
     else setPreset({ ...preset, modelPath: model.path });
     const recentModels = [model.path, ...(settings.recentModels || []).filter((p) => p !== model.path)].slice(0, 12);

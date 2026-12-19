@@ -15,4 +15,12 @@ describe('llama help parser', () => {
     expect(options.find(item => item.flag === '--predict')).toMatchObject({ takesValue: true, type: 'number', aliases: ['--n-predict'] });
     expect(options.find(item => item.flag === '--parallel')).toMatchObject({ takesValue: true, type: 'number', valueHint: 'N' });
   });
+
+  it('recognizes lowercase comma-separated value lists like --spec-type', () => {
+    const options = parser.parseHelp(
+      '  --spec-type none,draft-simple,draft-eagle3,draft-mtp,draft-dflash,draft-dspark,draft-dflash2\n                                          comma-separated list of types of speculative decoding to use\n  --spec-draft-n-max N                    number of tokens to draft',
+    );
+    expect(options.find(item => item.flag === '--spec-type')).toMatchObject({ takesValue: true, type: 'string' });
+    expect(options.find(item => item.flag === '--spec-draft-n-max')).toMatchObject({ takesValue: true, type: 'number' });
+  });
 });

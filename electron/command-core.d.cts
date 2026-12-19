@@ -6,6 +6,8 @@ type PresetShape = {
   modelPath: string;
   draftModelPath?: string;
   speculativeType?: string;
+  draftMax?: number;
+  draftGpuLayers?: number;
   mmprojPath?: string;
   loraPaths?: string[];
   loraScales?: Record<string, number>;
@@ -24,6 +26,7 @@ type CommandCore = {
   canonicalFlag: (value: string) => string;
   findConflictingArgument: (text: string) => string | undefined;
   formatCommand: (executable: string, args: string[], shell?: 'cmd' | 'powershell') => string;
+  inferSpeculativeType: (filePath: string) => string;
   managedFlags: Set<string>;
   normalizeOfficialArgs: (source?: Record<string, OfficialOption>) => Record<string, OfficialOption>;
   splitArguments: (text: string) => string[];

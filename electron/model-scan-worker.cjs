@@ -29,7 +29,10 @@ function assetKind(file, metadata) {
   }
   if (
     extension === '.gguf' &&
-    (metadata['general.type'] === 'mtp' || /(?:^|[-_.])(draft|speculative|eagle\d*|mtp|dflash|dspark)(?:[-_.]|$)/.test(name))
+    (metadata['general.type'] === 'mtp' ||
+      metadata['general.type'] === 'dflash' ||
+      String(metadata['general.architecture'] || '').toLowerCase().includes('dflash') ||
+      /(?:^|[-_.])(draft|speculative|eagle\d*|mtp|dflash\d*|dflash[-_]?v\d+|dspark)(?:[-_.]|$)/.test(name))
   ) {
     return 'draft';
   }

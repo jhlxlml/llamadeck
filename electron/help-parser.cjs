@@ -11,9 +11,12 @@ function parseHelp(text) {
     // A long option may be followed by aliases before its value hint, e.g.
     // "--temp, --temperature N". Read the tail after the final alias.
     const tail = header[2].trim();
-    const valueMatch = tail.match(/^(?:=|\s+)(<[^>]+>|\[[^\]]+\]|[A-Z][A-Z0-9_]*(?:\|[A-Z0-9_<>.-]+)+|[A-Z][A-Z0-9_.-]*)/i) || tail.match(/^(<[^>]+>|\[[^\]]+\])/i) || tail.match(/^([A-Z][A-Z0-9_<>.-]*)\b/);
+    const valueMatch =
+      tail.match(/^(?:=|\s+)(<[^>]+>|\[[^\]]+\]|[a-z0-9_.-]+(?:[,|][a-z0-9_<>.-]+)+|[A-Z][A-Z0-9_.-]*)/) ||
+      tail.match(/^(<[^>]+>|\[[^\]]+\])/i) ||
+      tail.match(/^([a-z0-9_.-]+(?:[,|][a-z0-9_<>.-]+)+)(?:\s|$)/i) ||
+      tail.match(/^([A-Z][A-Z0-9_<>.-]*)\b/);
     const valueHint = valueMatch?.[1];
-    const lower = line.toLowerCase();
     const type = !valueHint ? 'boolean' : /\|/.test(valueHint) ? 'enum' : /^(?:N|NUMBER|COUNT|SIZE|INT|FLOAT)$/i.test(valueHint.replace(/[<>\[\]]/g, '')) ? 'number' : 'string';
     const rangeMatch = line.match(/(?:range|between|>=|<=|\[|\()[^\r\n]{0,80}/i);
     const defaultMatch = line.match(/(?:default|默认)\s*[:=]?\s*([\w.+-]+)/i);

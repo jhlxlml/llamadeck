@@ -38,6 +38,8 @@ function normalizePreset(value) {
     modelPath: text(source.modelPath),
     draftModelPath: text(source.draftModelPath),
     speculativeType: text(source.speculativeType, 'none'),
+    ...(Number.isInteger(Number(source.draftMax)) && Number(source.draftMax) > 0 ? { draftMax: Number(source.draftMax) } : {}),
+    ...(source.draftGpuLayers !== undefined && source.draftGpuLayers !== null && source.draftGpuLayers !== '' && Number.isInteger(Number(source.draftGpuLayers)) ? { draftGpuLayers: Number(source.draftGpuLayers) } : {}),
     mmprojPath: text(source.mmprojPath),
     loraPaths: strings(source.loraPaths),
     loraScales: source.loraScales && typeof source.loraScales === 'object' && !Array.isArray(source.loraScales)

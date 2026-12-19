@@ -2,6 +2,7 @@ import commandCore from '../electron/command-core.cjs';
 import type { Preset } from './types';
 
 export const canonicalFlag = commandCore.canonicalFlag;
+export const inferSpeculativeType = commandCore.inferSpeculativeType as (filePath: string) => NonNullable<Preset['speculativeType']>;
 export const tokenize = commandCore.splitArguments;
 export const normalizeOfficialArgs = (source: Preset['officialArgs']): Preset['officialArgs'] =>
   commandCore.normalizeOfficialArgs(source);
@@ -25,6 +26,8 @@ export function applyCommand(text: string, preset: Preset) {
     modelPath: '',
     draftModelPath: '',
     speculativeType: 'none',
+    draftMax: undefined,
+    draftGpuLayers: undefined,
     host: '127.0.0.1',
     port: 8080,
     mmprojPath: '',
@@ -54,9 +57,19 @@ export function applyCommand(text: string, preset: Preset) {
     } else if (flag === '--models-max') {
       if (!value || !Number.isInteger(Number(value)) || Number(value) < 1) throw Error('--models-max 需要正整数');
       next.modelsMax = Number(value);
-    } else if (flag === '--model-draft') next.draftModelPath = value;
-    else if (flag === '--spec-type') next.speculativeType = value as Preset['speculativeType'];
-    else if (flag === '--host') next.host = value || next.host;
+    } else if (flag === '--model-draft') {
+      next.draftModelPath = value;
+      if (!next.speculativeType || next.speculativeType === 'none') {
+        next.speculativeType = inferSpeculativeType(value);
+      }
+    } else if (flag === '--spec-type') next.speculativeType = value as Preset['speculativeType'];
+    else if (flag === '--spec-draft-n-max') {
+      if (!value || !Number.isInteger(Number(value)) || Number(value) < 1) throw Error('--spec-draft-n-max 需要正整数');
+      next.draftMax = Number(value);
+    } else if (flag === '--gpu-layers-draft') {
+      if (!value || !Number.isInteger(Number(value))) throw Error('--gpu-layers-draft 需要整数值');
+      next.draftGpuLayers = Number(value);
+    } else if (flag === '--host') next.host = value || next.host;
     else if (flag === '--port') {
       if (!value || !Number.isInteger(Number(value))) throw Error('端口需要整数值');
       next.port = Number(value);

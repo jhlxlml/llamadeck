@@ -12,6 +12,7 @@ function buildServerArgs(p, { fs, definitions }) {
     if (p.mmprojPath && !fs.existsSync(p.mmprojPath)) throw Error(`mmproj file was not found: ${p.mmprojPath}`);
     if ((p.loraPaths || []).some((file) => !fs.existsSync(file))) throw Error('One or more LoRA files were not found.');
     if (p.modelPath.toLowerCase().includes('dspark') && !p.draftModelPath) throw Error('DSpark is a draft model. Select a base model as Main and DSpark as Draft.');
+    if (/(?:^|[-_.\\/])dflash\d*(?:[-_.]|$)/i.test(p.modelPath) && !p.draftModelPath) throw Error('DFlash is a speculative draft model. Select a base model as Main and the DFlash model as Draft.');
     if (p.draftModelPath && (!p.speculativeType || p.speculativeType === 'none')) throw Error('Choose a speculative type for the draft model.');
     if (p.draftModelPath && !fs.existsSync(p.draftModelPath)) throw Error(`Draft model was not found: ${p.draftModelPath}`);
   }

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.0 (2026-12-19)
+- **DFlash / DFlash2 完整推测解码支持**：自动识别 `dflash` / `dflash2` 模型与同目录一键绑定提示，支持 `--spec-draft-n-max`、`--gpu-layers-draft`、防误选为主模型校验，以及一键叠加 N-Gram 零显存加速（`+ngram-mod,ngram-map-k4v`）。
+- **修复新版 `llama.cpp` `--spec-type` 解析**：修复 `help-parser` 对小写逗号分隔参数列表（如 `none,draft-dflash,draft-dflash2`）的解析，兼容 `llama-b13409+` 新版参数校验。
+- **Draft 接受率观测**：服务控制台自动解析推测解码日志中的 Draft 接受率百分比并在推理吞吐卡片中实时展示。
+- **模型家族最佳实践模板**：启动页新增 Qwen3 思考/非思考、DeepSeek-R1、Gemma-3、编程低温度与 DFlash 极速模式一键采样参数模板。
+- **模型库磁盘统计与排序**：顶部新增模型总数与总磁盘占用汇总条，支持按综合、体积从大到小、体积从小到大及名称排序。
+
 ## v0.6.0 (2026-12-19)
 - **GGUF 本地模型工具箱**：模型库新增可视化量化（`llama-quantize`）与分片合并（`llama-gguf-split --merge`）工具弹窗，支持实时日志输出、任务中止与完成后自动入库。
 - **测试台开发者模式 & 双模型 A/B 对比**：支持 `response_format` JSON Schema 结构化输出与 OpenAI `tools`（Function Calling）流式调试；新增「并排 A/B」并行对比模式。

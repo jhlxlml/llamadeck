@@ -81,4 +81,40 @@ describe('server argument builder', () => {
     );
     expect(loraArgs).toEqual(expect.arrayContaining(['--lora', 'l1.gguf', '--lora-scaled', 'l2.gguf', '0.6']));
   });
+
+  it('supports DFlash and DFlash2 speculative decoding with draftMax and draftGpuLayers', () => {
+    const fakeFs = { existsSync: () => true };
+    const args = buildServerArgs(
+      {
+        modelPath: 'D:\\Models\\Qwen3-8B-Q4_K_M.gguf',
+        draftModelPath: 'D:\\Models\\Qwen3-8B-DFlash2-Q8_0.gguf',
+        speculativeType: 'draft-dflash2',
+        draftMax: 15,
+        draftGpuLayers: -1,
+        host: '127.0.0.1',
+        port: 8080,
+        contextSize: 8192,
+        gpuLayers: -1,
+        parallel: 1,
+        temperature: 0.7,
+        loraPaths: [],
+        officialArgs: {},
+      },
+      { fs: fakeFs },
+    );
+    expect(args).toEqual(
+      expect.arrayContaining([
+        '--model-draft', 'D:\\Models\\Qwen3-8B-DFlash2-Q8_0.gguf',
+        '--spec-type', 'draft-dflash2',
+        '--spec-draft-n-max', '15',
+        '--gpu-layers-draft', '-1',
+      ]),
+    );
+    expect(() =>
+      buildServerArgs(
+        { modelPath: 'D:\\Models\\Qwen3-8B-DFlash-Q8_0.gguf', host: '127.0.0.1', port: 8080, contextSize: 4096, gpuLayers: -1, parallel: 1, temperature: 0.7, loraPaths: [], officialArgs: {} },
+        { fs: fakeFs },
+      ),
+    ).toThrow(/DFlash is a speculative draft model/);
+  });
 });
