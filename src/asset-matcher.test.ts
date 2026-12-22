@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findMatchingDflash, findMatchingMmproj } from './asset-matcher';
+import { findMatchingDflash, findMatchingMmproj, groupModelsByFamily } from './asset-matcher';
 import type { Asset, Model } from './types';
 
 const m1: Model = {
@@ -40,5 +40,27 @@ describe('model-aware mmproj & dflash matcher', () => {
     const dedicatedModel: Model = { path: 'D:/models/gemma-vl/gemma-3-12b-Q4_K_M.gguf', name: 'gemma-3-12b-Q4_K_M.gguf', size: 7_000_000_000, favorite: false };
     const dedicatedAsset: Asset = { path: 'D:/models/gemma-vl/mmproj-F16.gguf', name: 'mmproj-F16.gguf', kind: 'mmproj' };
     expect(findMatchingMmproj(dedicatedModel, [dedicatedAsset], [dedicatedModel])?.name).toBe('mmproj-F16.gguf');
+  });
+
+  it('groups main model, dflash, mmproj, and LoRA into the same family', () => {
+    const mmprojModel: Model = {
+      path: 'D:/models/mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf',
+      name: 'mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf',
+      kind: 'mmproj',
+      size: 600_000_000,
+      favorite: false,
+    };
+    const loraModel: Model = {
+      path: 'D:/models/Muse-Glimmer-1.5-30B-Uncensored-LoRA.gguf',
+      name: 'Muse-Glimmer-1.5-30B-Uncensored-LoRA.gguf',
+      kind: 'lora',
+      size: 200_000_000,
+      favorite: false,
+    };
+    const groups = groupModelsByFamily([loraModel, mmprojModel, drafts[0], m1, m2]);
+    expect(groups).toHaveLength(2);
+    const muse = groups.find((g) => g.key.includes('muse'));
+    expect(muse?.models.map((m) => m.kind || 'model')).toEqual(['model', 'draft', 'mmproj', 'lora']);
+    expect(muse?.totalSize).toBe(19_800_000_000);
   });
 });

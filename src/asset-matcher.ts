@@ -128,3 +128,74 @@ export function findMatchingDflash(
   }
   return best?.draft;
 }
+
+const FAMILY_STOP_TOKENS = new Set([
+  'lora',
+  'adapter',
+  'uncensored',
+  'instruct',
+  'chat',
+  'it',
+  'base',
+  'abliterated',
+  'heretic',
+  'thinking',
+]);
+
+export type ModelFamilyGroup = {
+  key: string;
+  label: string;
+  models: Model[];
+  totalSize: number;
+};
+
+export function getModelFamilyKey(model: Pick<Model, 'name' | 'path'>): { key: string; label: string } {
+  const { tokens } = extractIdentityTokens(model.path || model.name);
+  const core: string[] = [];
+  for (const tok of tokens) {
+    if (FAMILY_STOP_TOKENS.has(tok)) continue;
+    core.push(tok);
+    if (SIZE_PATTERN.test(tok) && core.length >= 2) break;
+    if (core.length >= 4) break;
+  }
+  const picked = core.length > 0 ? core : tokens.slice(0, 3);
+  if (picked.length === 0) {
+    const fallback = baseName(model.name || model.path).replace(/\.gguf$/i, '');
+    return { key: fallback.toLowerCase(), label: fallback };
+  }
+  const key = picked.join('-');
+  const label = picked
+    .map((tok) => {
+      if (SIZE_PATTERN.test(tok)) return tok.toUpperCase();
+      if (/^\d+$/.test(tok)) return tok;
+      return tok.charAt(0).toUpperCase() + tok.slice(1);
+    })
+    .join(' ');
+  return { key, label };
+}
+
+const KIND_ORDER: Record<string, number> = { model: 0, draft: 1, mmproj: 2, lora: 3 };
+
+export function groupModelsByFamily(models: Model[]): ModelFamilyGroup[] {
+  const map = new Map<string, ModelFamilyGroup>();
+  for (const model of models) {
+    const { key, label } = getModelFamilyKey(model);
+    let group = map.get(key);
+    if (!group) {
+      group = { key, label, models: [], totalSize: 0 };
+      map.set(key, group);
+    }
+    group.models.push(model);
+    group.totalSize += model.size || 0;
+  }
+  const groups = [...map.values()];
+  for (const group of groups) {
+    group.models.sort(
+      (a, b) =>
+        (KIND_ORDER[a.kind || 'model'] ?? 9) - (KIND_ORDER[b.kind || 'model'] ?? 9) ||
+        Number(b.favorite) - Number(a.favorite) ||
+        a.name.localeCompare(b.name),
+    );
+  }
+  return groups;
+}

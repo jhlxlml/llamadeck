@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Asset, Engine, HardwareSnapshot, Model, Preset, PreflightCheck, ServerState } from './types';
 import CommandSummary from './CommandSummary';
 import OfficialParameters from './OfficialParameters';
@@ -7,7 +7,10 @@ import UiIcon from './UiIcon';
 import { useI18n } from './i18n-context';
 import { computeAutoTuneRecommendation, computeMemoryEstimate, evaluateHardwareFit } from './auto-tune';
 import { findMatchingDflash, findMatchingMmproj } from './asset-matcher';
-import { applyCommand, inferSpeculativeType } from './command-model';
+import { inferSpeculativeType } from './command-model';
+import PresetBar from './components/PresetBar';
+import ImportCommandModal from './components/ImportCommandModal';
+import EndpointSummaryCard from './components/EndpointSummaryCard';
 
 const modelFamilyTemplates: {
   id: string;
@@ -188,12 +191,7 @@ export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]
 export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onSaveAndRestart, onClearEngine, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onSaveAndRestart?: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
   const { t } = useI18n();
   const [lowerTab, setLowerTab] = useState<'params' | 'command' | 'both'>('both');
-  const [copiedEndpoint, setCopiedEndpoint] = useState(false);
   const [cmdModalOpen, setCmdModalOpen] = useState(false);
-  const [cmdText, setCmdText] = useState('');
-  const [cmdName, setCmdName] = useState('');
-  const [cmdError, setCmdError] = useState('');
-  const [editingPresetId, setEditingPresetId] = useState('');
   const field = (label: string, child: React.ReactNode, flag?: string) => (
     <label className="s-field">
       <span className="s-field-label">
@@ -228,7 +226,6 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
 
   useEffect(() => {
     setTuneNote('');
-    setEditingPresetId('');
   }, [preset.id, preset.modelPath]);
 
   useEffect(() => {
@@ -281,42 +278,32 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
     onChange(result.preset);
     setTuneNote(result.summary);
   };
+  const brokenPresetIds = useMemo(() => {
+    const engineIds = new Set(engines.filter((e) => e.valid).map((e) => e.id));
+    const modelPaths = new Set(primaryModels.map((m) => m.path.replace(/[\\/]+/g, '/').toLowerCase()));
+    const dirPaths = new Set(directories.map((d) => d.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()));
+    const broken = new Set<string>();
+    for (const item of presets) {
+      const missingEngine = Boolean(item.engineId && !engineIds.has(item.engineId));
+      const isRouter = item.launchMode === 'router';
+      const missingTarget = isRouter
+        ? Boolean(item.modelsDir && !dirPaths.has(item.modelsDir.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()))
+        : Boolean(item.modelPath && modelPaths.size > 0 && !modelPaths.has(item.modelPath.replace(/[\\/]+/g, '/').toLowerCase()));
+      if (missingEngine || missingTarget) broken.add(item.id);
+    }
+    return broken;
+  }, [presets, engines, primaryModels, directories]);
+
+  const currentBrokenReason = useMemo(() => {
+    if (!brokenPresetIds.has(preset.id)) return '';
+    const engineValid = !preset.engineId || engines.some((e) => e.valid && e.id === preset.engineId);
+    if (!engineValid) return '当前预设关联的引擎已失效或被移除，请重新选择引擎。';
+    if (preset.launchMode === 'router') return '当前预设关联的路由模型目录已失效，请重新选择或添加模型目录。';
+    return '当前预设关联的模型文件已移动或删除，请重新选择主模型。';
+  }, [brokenPresetIds, preset.id, preset.engineId, preset.launchMode, engines]);
+
   const needsSetup = engines.length === 0 || directories.length === 0;
-  const endpointHost = preset.host === '0.0.0.0' ? '127.0.0.1' : (preset.host || '127.0.0.1');
-  const endpointBase = `http://${endpointHost}:${preset.port || 8080}`;
   const gpuLayersEnabled = preset.officialArgs['--gpu-layers']?.enabled !== false;
-  const copyEndpoint = async () => {
-    try {
-      await navigator.clipboard.writeText(`${endpointBase}/v1`);
-      setCopiedEndpoint(true);
-      window.setTimeout(() => setCopiedEndpoint(false), 1400);
-    } catch {
-      // ignore clipboard errors
-    }
-  };
-  const createPresetFromCommand = () => {
-    const raw = cmdText.trim();
-    if (!raw) {
-      setCmdError('请粘贴完整的 llama-server 命令。');
-      return;
-    }
-    try {
-      const parsed = applyCommand(raw, { ...preset, id: crypto.randomUUID(), name: cmdName.trim() || '命令导入配置' });
-      const derivedName =
-        cmdName.trim() ||
-        parsed.modelPath?.split(/[\\/]/).pop()?.replace(/\.gguf$/i, '') ||
-        (parsed.launchMode === 'router' ? '多模型路由配置' : '命令导入配置');
-      const next: Preset = { ...parsed, id: crypto.randomUUID(), name: derivedName };
-      if (onCreateFromCommand) onCreateFromCommand(next);
-      else onChange(next);
-      setCmdModalOpen(false);
-      setCmdText('');
-      setCmdName('');
-      setCmdError('');
-    } catch (err) {
-      setCmdError(err instanceof Error ? err.message : String(err));
-    }
-  };
   return <>
     {needsSetup && (
       <div className="s-onboarding" role="region" aria-label="快速上手引导">
@@ -334,94 +321,27 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
         <span className="s-step-pill muted"><b>3</b> 选择模型并启动</span>
       </div>
     )}
-    <div className="s-preset-bar">
-      <div className="s-preset-actions">
-        <button type="button" className="s-new-preset s-icon-btn-sm" title={t.launch.newPreset} aria-label={t.launch.newPreset} onClick={onNew}><UiIcon name="plus" size={15} /></button>
-        <button type="button" className="s-new-preset s-icon-btn-sm" title={t.launch.duplicatePreset} aria-label={t.launch.duplicatePreset} onClick={onDuplicate}><UiIcon name="copy" size={14} /></button>
-        <button type="button" className="s-new-preset s-icon-btn-sm" title={t.launch.fromCommand} aria-label={t.launch.fromCommand} onClick={() => { setCmdError(''); setCmdModalOpen(true); }}><UiIcon name="terminal" size={14} /></button>
+    <PresetBar
+      preset={preset}
+      presets={presets}
+      dirty={dirty}
+      state={state}
+      brokenPresetIds={brokenPresetIds}
+      onChange={onChange}
+      onSelectPreset={onSelectPreset}
+      onNew={onNew}
+      onDuplicate={onDuplicate}
+      onOpenCommandImport={() => setCmdModalOpen(true)}
+      onDelete={onDelete}
+      onSave={onSave}
+      onSaveAndRestart={onSaveAndRestart}
+    />
+    {currentBrokenReason && (
+      <div className="s-preset-health-warn" role="alert">
+        <UiIcon name="alert" size={14} />
+        <span>{currentBrokenReason}</span>
       </div>
-      <div className="s-preset-list" role="tablist" aria-label={t.launch.presetName}>
-        {(() => {
-          const hasActiveInList = presets.some((item) => item.id === preset.id);
-          const displayPresets = hasActiveInList ? presets : [...presets, preset];
-          return displayPresets.map((item) => {
-            const isActive = item.id === preset.id;
-            const isEditing = isActive && editingPresetId === item.id;
-            const displayName = isActive ? (preset.name || item.name) : item.name;
-            const isSaved = presets.some((p) => p.id === item.id);
-            return (
-              <div key={item.id} className={`s-preset ${isActive ? 'active' : ''} ${isEditing ? 'editing' : ''}`}>
-                {isEditing ? (
-                  <input
-                    type="text"
-                    className="s-preset-inline-input"
-                    autoFocus
-                    value={preset.name}
-                    placeholder={t.launch.presetNamePlaceholder}
-                    aria-label={t.launch.presetName}
-                    onFocus={(event) => event.currentTarget.select()}
-                    onChange={(event) => onChange({ ...preset, name: event.target.value })}
-                    onBlur={() => setEditingPresetId('')}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        setEditingPresetId('');
-                        onSave();
-                      } else if (event.key === 'Escape') {
-                        event.preventDefault();
-                        setEditingPresetId('');
-                      }
-                    }}
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    title={isActive ? `${displayName}（点击编辑名称）` : displayName}
-                    onClick={() => {
-                      if (isActive) setEditingPresetId(item.id);
-                      else onSelectPreset(item);
-                    }}
-                    onDoubleClick={() => {
-                      if (isActive) setEditingPresetId(item.id);
-                    }}
-                  >
-                    <span className="s-preset-name">{displayName}</span>
-                    {isActive && dirty && <span className="s-preset-dot" title="未保存修改" />}
-                  </button>
-                )}
-                {isSaved && (
-                  <button type="button" className="s-preset-remove" title={t.common.remove} aria-label={`${t.common.remove} ${item.name}`} onClick={() => onDelete(item)}>
-                    <UiIcon name="close" size={13} />
-                  </button>
-                )}
-              </div>
-            );
-          });
-        })()}
-      </div>
-      <div className="s-preset-rename">
-        {dirty && onSaveAndRestart && (state.status === 'ready' || state.status === 'starting') && state.preset?.id === preset.id && (
-          <button
-            type="button"
-            className="primary s-preset-quick-save s-icon-btn-sm"
-            title="保存并重启服务使修改生效"
-            aria-label="保存并重启服务"
-            onClick={onSaveAndRestart}
-          >
-            <UiIcon name="refresh" size={14} />
-          </button>
-        )}
-        <button
-          type="button"
-          className={`s-preset-quick-save s-icon-btn-sm ${dirty ? 'primary' : ''}`}
-          title={dirty ? t.launch.saveChanges : t.launch.saveCurrent}
-          aria-label={dirty ? t.launch.saveChanges : t.launch.saveCurrent}
-          onClick={onSave}
-        >
-          <UiIcon name="save" size={14} />
-        </button>
-      </div>
-    </div>
+    )}
     <div className="s-launch">
       <section className="s-card s-core">
         <div className="s-section-heading">
@@ -957,41 +877,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
             </button>
           </div>,
         )}
-        <div className="s-endpoint-summary">
-          <div className="s-endpoint-row">
-            <span>{t.launch.endpointUrl}</span>
-            <div className="s-endpoint-val">
-              <code title={`${endpointBase}/v1`}>{endpointBase}/v1</code>
-              <button
-                type="button"
-                className="s-endpoint-copy"
-                title={copiedEndpoint ? '✓' : t.common.copy}
-                aria-label={t.common.copy}
-                onClick={() => void copyEndpoint()}
-              >
-                <UiIcon name={copiedEndpoint ? 'check' : 'copy'} size={13} />
-              </button>
-            </div>
-          </div>
-          <div className="s-endpoint-row">
-            <span>{t.launch.endpointMode}</span>
-            <strong title={preset.launchMode === 'router' ? (preset.modelsDir || '') : (selectedModel?.name || '')}>
-              {preset.launchMode === 'router'
-                ? `${t.launch.routerMode} · ${preset.modelsMax ?? 2}`
-                : `${t.launch.singleMode} · ${selectedModel ? selectedModel.name : '—'}`}
-            </strong>
-          </div>
-          <div className="s-endpoint-row">
-            <span>{t.launch.endpointScope}</span>
-            <strong>{preset.host === '0.0.0.0' ? t.launch.scopeLan : t.launch.scopeLocal}</strong>
-          </div>
-          <div className="s-endpoint-row">
-            <span>{t.launch.endpointStatus}</span>
-            <span className={`s-endpoint-badge ${state.phase}`}>
-              {state.phase === 'ready' ? '运行中' : state.phase === 'starting' ? '启动中' : state.phase === 'failed' ? '异常' : '未启动'}
-            </span>
-          </div>
-        </div>
+        <EndpointSummaryCard preset={preset} selectedModel={selectedModel} state={state} />
       </section>
     </div>
     <div className="s-lower-tabs" role="tablist" aria-label="下方工作区视图">
@@ -1003,33 +889,14 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
     </div>
     {(lowerTab === 'both' || lowerTab === 'params') && <OfficialParameters engine={engines.find((engine) => engine.id === preset.engineId)} preset={preset} onChange={onChange} />}
     {(lowerTab === 'both' || lowerTab === 'command') && <CommandSummary key={preset.id} preset={preset} executable={engines.find((engine) => engine.id === preset.engineId)?.executablePath || 'llama-server.exe'} onApply={onChange} />}
-    {cmdModalOpen && (
-      <div className="s-model-modal" role="dialog" aria-modal="true" aria-label={t.launch.fromCommand} onClick={() => setCmdModalOpen(false)}>
-        <section className="s-shortcuts-modal" onClick={(e) => e.stopPropagation()}>
-          <header>
-            <div>
-              <h2>{t.launch.fromCommandTitle}</h2>
-              <p>{t.launch.fromCommandDesc}</p>
-            </div>
-            <button type="button" className="s-close" aria-label={t.common.cancel} onClick={() => setCmdModalOpen(false)}>
-              <UiIcon name="close" size={18} />
-            </button>
-          </header>
-          <label className="s-field">
-            <span className="s-field-label"><span>{t.launch.presetName}</span></span>
-            <input type="text" value={cmdName} placeholder={t.launch.presetNamePlaceholder} onChange={(e) => setCmdName(e.target.value)} />
-          </label>
-          <label className="s-field">
-            <span className="s-field-label"><span>llama-server CLI</span></span>
-            <textarea rows={5} spellCheck={false} value={cmdText} placeholder={t.launch.fromCommandPlaceholder} onChange={(e) => { setCmdText(e.target.value); if (cmdError) setCmdError(''); }} />
-          </label>
-          {cmdError && <small className="s-command-error">{cmdError}</small>}
-          <div className="s-command-actions">
-            <button type="button" onClick={() => setCmdModalOpen(false)}>{t.common.cancel}</button>
-            <button type="button" className="primary" onClick={createPresetFromCommand}>{t.launch.createPresetBtn}</button>
-          </div>
-        </section>
-      </div>
-    )}
+    <ImportCommandModal
+      open={cmdModalOpen}
+      basePreset={preset}
+      onClose={() => setCmdModalOpen(false)}
+      onCreate={(next) => {
+        if (onCreateFromCommand) onCreateFromCommand(next);
+        else onChange(next);
+      }}
+    />
   </>;
 }

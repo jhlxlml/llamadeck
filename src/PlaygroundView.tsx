@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { BenchmarkRecord, InstancePoolSnapshot, Model, Preset, ServerState } from './types';
 import UiIcon from './UiIcon';
 import MarkdownView from './MarkdownView';
+import BenchmarkHistoryPanel from './components/BenchmarkHistoryPanel';
 import { toastStore } from './toast-store';
 import { useI18n } from './i18n-context';
 
@@ -810,66 +811,14 @@ export default function PlaygroundView({
       )}
 
       {showHistory && benchmarkHistory.length > 0 && (
-        <div className="s-bench-history">
-          <div className="s-bench-history-head">
-            <strong>历史测速对比</strong>
-            <button
-              type="button"
-              onClick={async () => {
-                await window.llama?.clearBenchmarks?.();
-                setBenchmarkHistory([]);
-                setShowHistory(false);
-              }}
-            >
-              清空记录
-            </button>
-          </div>
-          <div className="s-bench-bars" aria-label="测速对比柱状图">
-            {(() => {
-              const rows = benchmarkHistory.slice(0, 6);
-              const maxTps = Math.max(1, ...rows.map((r) => r.avgTps || 0));
-              return rows.map((row) => (
-                <div key={`bar-${row.id}`} className="s-bench-bar-row">
-                  <span className="s-bench-bar-label" title={`${row.model} (ctx ${row.contextSize}, gpu ${row.gpuLayers})`}>
-                    {row.model}
-                  </span>
-                  <div className="s-bench-bar-track">
-                    <div
-                      className="s-bench-bar-fill"
-                      style={{ width: `${Math.max(4, Math.round(((row.avgTps || 0) / maxTps) * 100))}%` }}
-                    />
-                  </div>
-                  <strong className="s-bench-bar-val">{row.avgTps} tok/s</strong>
-                  <small className="s-bench-bar-ttft">{row.avgTtftMs}ms</small>
-                </div>
-              ));
-            })()}
-          </div>
-          <div className="s-bench-table-wrap">
-            <table className="s-bench-table">
-              <thead>
-                <tr>
-                  <th>时间</th>
-                  <th>模型</th>
-                  <th>上下文 / GPU</th>
-                  <th>平均 TTFT</th>
-                  <th>平均速度</th>
-                </tr>
-              </thead>
-              <tbody>
-                {benchmarkHistory.slice(0, 12).map((row) => (
-                  <tr key={row.id}>
-                    <td>{new Date(row.createdAt).toLocaleTimeString()}</td>
-                    <td title={row.model}>{row.model}</td>
-                    <td>{row.contextSize} / {row.gpuLayers}</td>
-                    <td>{row.avgTtftMs} ms</td>
-                    <td><strong>{row.avgTps} tok/s</strong></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <BenchmarkHistoryPanel
+          history={benchmarkHistory}
+          onClear={async () => {
+            await window.llama?.clearBenchmarks?.();
+            setBenchmarkHistory([]);
+            setShowHistory(false);
+          }}
+        />
       )}
 
       {benchmarkResult && (
