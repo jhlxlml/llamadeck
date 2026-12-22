@@ -864,6 +864,33 @@
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
 }
+.s-preset.editing {
+  max-width: 260px;
+  background: var(--panel);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+.simple-app .s-preset-inline-input {
+  width: 196px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  box-shadow: none;
+}
+.simple-app .s-preset-inline-input:focus {
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.simple-app .s-preset.active > button:first-child {
+  cursor: text;
+}
 .simple-app .s-preset > button:first-child {
   min-width: 0;
   max-width: 188px;
@@ -1853,20 +1880,150 @@
   gap: 10px;
 }
 .s-models article {
+  --kind-color: var(--accent);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 15px 18px;
+  gap: 14px;
+  padding: 14px 16px;
   border-radius: var(--radius);
   border: 1px solid var(--line);
+  border-left: 3.5px solid var(--kind-color);
   background: var(--panel);
   box-shadow: var(--shadow-sm);
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
 }
 .s-models article:hover {
-  border-color: var(--line-strong);
+  border-color: color-mix(in srgb, var(--kind-color) 42%, var(--line));
+  border-left-color: var(--kind-color);
   box-shadow: var(--shadow);
+}
+.s-models article.kind-model,
+.s-kind-pill.kind-model,
+.s-tag.kind-model,
+.s-model-avatar.kind-model {
+  --kind-color: var(--accent);
+}
+.s-models article.kind-draft,
+.s-kind-pill.kind-draft,
+.s-tag.kind-draft,
+.s-model-avatar.kind-draft {
+  --kind-color: #d97706;
+}
+.s-models article.kind-mmproj,
+.s-kind-pill.kind-mmproj,
+.s-tag.kind-mmproj,
+.s-model-avatar.kind-mmproj {
+  --kind-color: #0d9488;
+}
+.s-models article.kind-lora,
+.s-kind-pill.kind-lora,
+.s-tag.kind-lora,
+.s-model-avatar.kind-lora {
+  --kind-color: #9333ea;
+}
+.simple-app.dark .s-models article.kind-draft,
+.simple-app.dark .s-kind-pill.kind-draft,
+.simple-app.dark .s-tag.kind-draft,
+.simple-app.dark .s-model-avatar.kind-draft {
+  --kind-color: #fbbf24;
+}
+.simple-app.dark .s-models article.kind-mmproj,
+.simple-app.dark .s-kind-pill.kind-mmproj,
+.simple-app.dark .s-tag.kind-mmproj,
+.simple-app.dark .s-model-avatar.kind-mmproj {
+  --kind-color: #2dd4bf;
+}
+.simple-app.dark .s-models article.kind-lora,
+.simple-app.dark .s-kind-pill.kind-lora,
+.simple-app.dark .s-tag.kind-lora,
+.simple-app.dark .s-model-avatar.kind-lora {
+  --kind-color: #c084fc;
+}
+.s-model-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--kind-color);
+  background: color-mix(in srgb, var(--kind-color) 12%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--kind-color) 24%, var(--line));
+}
+.s-tag.kind-model,
+.s-tag.kind-draft,
+.s-tag.kind-mmproj,
+.s-tag.kind-lora {
+  background: color-mix(in srgb, var(--kind-color) 13%, var(--panel));
+  border-color: color-mix(in srgb, var(--kind-color) 30%, var(--line));
+  color: var(--kind-color);
+}
+.s-tag.quant-fp {
+  background: var(--success-soft);
+  border-color: color-mix(in srgb, var(--success) 30%, var(--line));
+  color: var(--success-ink);
+}
+.s-tag.quant-q8 {
+  background: color-mix(in srgb, #2563eb 11%, var(--panel));
+  border-color: color-mix(in srgb, #2563eb 28%, var(--line));
+  color: #2563eb;
+}
+.simple-app.dark .s-tag.quant-q8 {
+  color: #60a5fa;
+}
+.s-tag.quant-low {
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 30%, var(--line));
+  color: var(--warning-ink);
+}
+.s-library-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.s-library-bar .s-library-summary {
+  margin: 0;
+}
+.s-kind-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.simple-app .s-kind-pill {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  gap: 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--panel);
+  color: var(--text-secondary);
+}
+.simple-app .s-kind-pill em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.simple-app .s-kind-pill.active {
+  background: color-mix(in srgb, var(--kind-color, var(--accent)) 14%, var(--panel));
+  border-color: color-mix(in srgb, var(--kind-color, var(--accent)) 42%, var(--line));
+  color: var(--kind-color, var(--accent-ink));
+}
+.simple-app .s-kind-pill.active em {
+  color: currentColor;
+}
+.s-kind-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--kind-color, var(--accent));
 }
 .s-model-main {
   min-width: 0;
@@ -3010,6 +3167,7 @@
 .s-chat-param input { width: 64px; min-height: 32px; height: 32px; padding: 4px 7px; font-size: 12px; }
 .s-bench-summary { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; background: var(--success-soft); border: 1px solid color-mix(in srgb, var(--success) 32%, var(--line)); color: var(--success-ink); font-size: 12.5px; }
 .s-chat-role-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.s-chat-msg-actions { display: inline-flex; align-items: center; gap: 2px; }
 .simple-app .s-chat-copy { min-height: 22px; height: 22px; width: 22px; padding: 0; border: 0; background: transparent; color: var(--muted); }
 .simple-app .s-chat-copy:hover { background: var(--panel-hover); color: var(--text); }
 .s-chat-image { max-width: 260px; max-height: 180px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--panel); }

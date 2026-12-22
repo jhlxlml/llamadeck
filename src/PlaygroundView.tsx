@@ -544,6 +544,22 @@ export default function PlaygroundView({
     }
   };
 
+  const regenerateAt = async (assistantIndex: number) => {
+    if (streamingId || benchmarking) return;
+    let userIdx = assistantIndex - 1;
+    while (userIdx >= 0 && messages[userIdx].role !== 'user') userIdx -= 1;
+    if (userIdx < 0) return;
+    const targetUser = messages[userIdx];
+    const baseHistory = messages.slice(0, userIdx);
+    await runTurn(targetUser.content, targetUser.imageUrl || '', baseHistory);
+  };
+
+  const reusePrompt = (msg: ChatMessage) => {
+    if (streamingId || benchmarking) return;
+    setInput(msg.content);
+    if (msg.imageUrl) setAttachedImage(msg.imageUrl);
+  };
+
   if (state.status !== 'ready') {
     return (
       <section className="s-card s-chat-offline">
@@ -883,15 +899,27 @@ export default function PlaygroundView({
             </div>
           </div>
         )}
-        {messages.map((msg) => (
+        {messages.map((msg, msgIndex) => (
           <article key={msg.id} className={`s-chat-msg ${msg.role}`}>
             <div className="s-chat-role-row">
-              <span className="s-chat-role">{msg.role === 'user' ? '你' : modelName}</span>
-              {msg.role === 'assistant' && msg.content && (
-                <button type="button" className="s-chat-copy" title="复制回复" onClick={() => void copyReply(msg.content)}>
-                  <UiIcon name="copy" size={12} />
-                </button>
-              )}
+              <span className="s-chat-role">{msg.role === 'user' ? t.chat.you : modelName}</span>
+              <div className="s-chat-msg-actions">
+                {msg.role === 'user' && !streamingId && !benchmarking && (
+                  <button type="button" className="s-chat-copy" title="回填到输入框重新编辑" aria-label="重新编辑" onClick={() => reusePrompt(msg)}>
+                    <UiIcon name="copy" size={12} />
+                  </button>
+                )}
+                {msg.role === 'assistant' && !streamingId && !benchmarking && (
+                  <button type="button" className="s-chat-copy" title="用当前参数重新生成" aria-label="重新生成" onClick={() => void regenerateAt(msgIndex)}>
+                    <UiIcon name="refresh" size={12} />
+                  </button>
+                )}
+                {msg.role === 'assistant' && msg.content && (
+                  <button type="button" className="s-chat-copy" title="复制回复" aria-label="复制回复" onClick={() => void copyReply(msg.content)}>
+                    <UiIcon name="copy" size={12} />
+                  </button>
+                )}
+              </div>
             </div>
             {msg.imageUrl && <img className="s-chat-image" src={msg.imageUrl} alt="已附加图片" />}
             {msg.reasoning && (

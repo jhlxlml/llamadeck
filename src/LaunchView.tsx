@@ -6,6 +6,7 @@ import ModelPicker from './ModelPicker';
 import UiIcon from './UiIcon';
 import { useI18n } from './i18n-context';
 import { computeAutoTuneRecommendation, computeMemoryEstimate, evaluateHardwareFit } from './auto-tune';
+import { findMatchingDflash, findMatchingMmproj } from './asset-matcher';
 import { applyCommand, inferSpeculativeType } from './command-model';
 
 const modelFamilyTemplates: {
@@ -184,7 +185,7 @@ export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]
   );
 }
 
-export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onClearEngine, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
+export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onSaveAndRestart, onClearEngine, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onSaveAndRestart?: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
   const { t } = useI18n();
   const [lowerTab, setLowerTab] = useState<'params' | 'command' | 'both'>('both');
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
@@ -192,6 +193,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
   const [cmdText, setCmdText] = useState('');
   const [cmdName, setCmdName] = useState('');
   const [cmdError, setCmdError] = useState('');
+  const [editingPresetId, setEditingPresetId] = useState('');
   const field = (label: string, child: React.ReactNode, flag?: string) => (
     <label className="s-field">
       <span className="s-field-label">
@@ -226,6 +228,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
 
   useEffect(() => {
     setTuneNote('');
+    setEditingPresetId('');
   }, [preset.id, preset.modelPath]);
 
   useEffect(() => {
@@ -267,22 +270,8 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
   };
 
   const selectedModel = primaryModels.find((model) => model.path === preset.modelPath);
-  const suggestedMmproj = (() => {
-    if (!selectedModel || preset.mmprojPath) return undefined;
-    const modelDir = selectedModel.path.replace(/[\\/][^\\/]+$/, '').toLowerCase();
-    return assets.find(
-      (asset) => asset.kind === 'mmproj' && asset.path.replace(/[\\/][^\\/]+$/, '').toLowerCase() === modelDir,
-    );
-  })();
-  const suggestedDflash = (() => {
-    if (!selectedModel || preset.draftModelPath) return undefined;
-    const modelDir = selectedModel.path.replace(/[\\/][^\\/]+$/, '').toLowerCase();
-    return draftModels.find(
-      (draft) =>
-        draft.path.replace(/[\\/][^\\/]+$/, '').toLowerCase() === modelDir &&
-        /(?:^|[-_.])dflash/i.test(draft.name),
-    );
-  })();
+  const suggestedMmproj = !preset.mmprojPath ? findMatchingMmproj(selectedModel, assets, primaryModels) : undefined;
+  const suggestedDflash = !preset.draftModelPath ? findMatchingDflash(selectedModel, draftModels, primaryModels) : undefined;
   const memEst = computeMemoryEstimate(selectedModel, preset);
   const { weightMB, kvMB, totalMB: totalEstMB, exactKv } = memEst;
   const hwFit = evaluateHardwareFit(memEst, hardware);
@@ -352,34 +341,76 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
         <button type="button" className="s-new-preset s-icon-btn-sm" title={t.launch.fromCommand} aria-label={t.launch.fromCommand} onClick={() => { setCmdError(''); setCmdModalOpen(true); }}><UiIcon name="terminal" size={14} /></button>
       </div>
       <div className="s-preset-list" role="tablist" aria-label={t.launch.presetName}>
-        {presets.map((item) => {
-          const displayName = item.id === preset.id ? (preset.name || item.name) : item.name;
-          return (
-            <div key={item.id} className={`s-preset ${item.id === preset.id ? 'active' : ''}`}>
-              <button type="button" title={displayName} onClick={() => onSelectPreset(item)}>
-                <span className="s-preset-name">{displayName}</span>
-                {item.id === preset.id && dirty && <span className="s-preset-dot" title="未保存修改" />}
-              </button>
-              <button type="button" className="s-preset-remove" title={t.common.remove} aria-label={`${t.common.remove} ${item.name}`} onClick={() => onDelete(item)}><UiIcon name="close" size={13} /></button>
-            </div>
-          );
-        })}
+        {(() => {
+          const hasActiveInList = presets.some((item) => item.id === preset.id);
+          const displayPresets = hasActiveInList ? presets : [...presets, preset];
+          return displayPresets.map((item) => {
+            const isActive = item.id === preset.id;
+            const isEditing = isActive && editingPresetId === item.id;
+            const displayName = isActive ? (preset.name || item.name) : item.name;
+            const isSaved = presets.some((p) => p.id === item.id);
+            return (
+              <div key={item.id} className={`s-preset ${isActive ? 'active' : ''} ${isEditing ? 'editing' : ''}`}>
+                {isEditing ? (
+                  <input
+                    type="text"
+                    className="s-preset-inline-input"
+                    autoFocus
+                    value={preset.name}
+                    placeholder={t.launch.presetNamePlaceholder}
+                    aria-label={t.launch.presetName}
+                    onFocus={(event) => event.currentTarget.select()}
+                    onChange={(event) => onChange({ ...preset, name: event.target.value })}
+                    onBlur={() => setEditingPresetId('')}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        setEditingPresetId('');
+                        onSave();
+                      } else if (event.key === 'Escape') {
+                        event.preventDefault();
+                        setEditingPresetId('');
+                      }
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    title={isActive ? `${displayName}（点击编辑名称）` : displayName}
+                    onClick={() => {
+                      if (isActive) setEditingPresetId(item.id);
+                      else onSelectPreset(item);
+                    }}
+                    onDoubleClick={() => {
+                      if (isActive) setEditingPresetId(item.id);
+                    }}
+                  >
+                    <span className="s-preset-name">{displayName}</span>
+                    {isActive && dirty && <span className="s-preset-dot" title="未保存修改" />}
+                  </button>
+                )}
+                {isSaved && (
+                  <button type="button" className="s-preset-remove" title={t.common.remove} aria-label={`${t.common.remove} ${item.name}`} onClick={() => onDelete(item)}>
+                    <UiIcon name="close" size={13} />
+                  </button>
+                )}
+              </div>
+            );
+          });
+        })()}
       </div>
       <div className="s-preset-rename">
-        <input
-          type="text"
-          value={preset.name}
-          placeholder={t.launch.presetNamePlaceholder}
-          aria-label={t.launch.presetName}
-          title={t.launch.presetName}
-          onChange={(event) => onChange({ ...preset, name: event.target.value })}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              onSave();
-            }
-          }}
-        />
+        {dirty && onSaveAndRestart && (state.status === 'ready' || state.status === 'starting') && state.preset?.id === preset.id && (
+          <button
+            type="button"
+            className="primary s-preset-quick-save s-icon-btn-sm"
+            title="保存并重启服务使修改生效"
+            aria-label="保存并重启服务"
+            onClick={onSaveAndRestart}
+          >
+            <UiIcon name="refresh" size={14} />
+          </button>
+        )}
         <button
           type="button"
           className={`s-preset-quick-save s-icon-btn-sm ${dirty ? 'primary' : ''}`}
@@ -526,16 +557,20 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
             />
             <div className="s-quick-chips">
               {[
-                [4096, '4K'],
                 [8192, '8K'],
                 [16384, '16K'],
                 [32768, '32K'],
                 [65536, '64K'],
+                [131072, '128K'],
+                [262144, '256K'],
+                [524288, '512K'],
+                [1048576, '1M'],
               ].map(([val, label]) => (
                 <button
                   key={val}
                   type="button"
                   className={`s-chip ${preset.contextSize === val ? 'active' : ''}`}
+                  title={`设为 ${Number(val).toLocaleString()} tokens`}
                   onClick={() =>
                     onChange({
                       ...preset,

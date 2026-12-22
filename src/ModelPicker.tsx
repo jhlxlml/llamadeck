@@ -21,6 +21,14 @@ function parentFolder(filePath: string) {
   return parts.length >= 2 ? parts[parts.length - 2] : '';
 }
 
+function quantTone(quant?: string) {
+  const q = (quant || '').toUpperCase();
+  if (/^(F32|F16|BF16)$/.test(q)) return 'quant-fp';
+  if (q.startsWith('Q8')) return 'quant-q8';
+  if (q.startsWith('IQ') || q.startsWith('Q2') || q.startsWith('Q3')) return 'quant-low';
+  return '';
+}
+
 export default function ModelPicker({
   models,
   value,
@@ -98,10 +106,11 @@ export default function ModelPicker({
                   </span>
                 )}
                 <span className="s-picker-name-text">{displayModelName(selected)}</span>
+                {selected.quantization && <span className={`s-tag ${quantTone(selected.quantization)}`}>{selected.quantization}</span>}
               </span>
               <small className="s-picker-sub">
                 {parentFolder(selected.path) ? `${parentFolder(selected.path)} · ` : ''}
-                {selected.architecture || 'GGUF'} · {selected.quantization || '未知量化'} · {formatSize(selected.size)}
+                {selected.architecture || 'GGUF'} · {formatSize(selected.size)}
                 {selected.shardCount ? ` · ${selected.shardCount}分片` : ''}
               </small>
             </>
@@ -165,10 +174,11 @@ export default function ModelPicker({
                       </span>
                     )}
                     <span className="s-picker-name-text">{displayModelName(model)}</span>
+                    {model.quantization && <span className={`s-tag ${quantTone(model.quantization)}`}>{model.quantization}</span>}
                   </span>
                   <small className="s-picker-sub">
                     {folder ? `${folder} · ` : ''}
-                    {model.architecture || 'GGUF'} · {model.quantization || '未知量化'} · {formatSize(model.size)}
+                    {model.architecture || 'GGUF'} · {formatSize(model.size)}
                     {model.parameterCount ? ` · ${model.parameterCount}B` : ''}
                     {model.shardCount ? ` · ${model.shardCount}分片` : ''}
                   </small>

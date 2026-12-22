@@ -4,6 +4,8 @@ declare global {
   interface Window {
     llama: {
       setUnsavedChanges: (dirty: boolean) => void;
+      replyConfirmQuit?: (requestId: string, confirmed: boolean) => void;
+      onConfirmQuit?: (callback: (payload: { requestId: string }) => void) => () => void;
       setWindowTheme?: (theme: 'light' | 'dark') => void;
       loadSettings: () => Promise<Settings>;
       saveSettings: (value: Settings) => Promise<void>;

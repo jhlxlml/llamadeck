@@ -10,6 +10,7 @@ import ToastContainer from './ToastContainer';
 import CommandPalette, { type PaletteAction } from './CommandPalette';
 import UiIcon from './UiIcon';
 import { inferSpeculativeType, normalizeOfficialArgs } from './command-model';
+import { diffPresetFields } from './preset-diff';
 import { diagnoseFailure } from './startup-diagnostics';
 import { runtimeLogs } from './runtime-log-store';
 import { commandDrafts } from './command-drafts';
@@ -478,13 +479,37 @@ export default function SimpleApp() {
     setNotice(`工作区已导入，恢复 ${nextPresets.length} 个预设。`);
   };
 
-  const presetDirty = !presets.some((item) => item.id === preset.id && JSON.stringify(normalizePreset(item)) === JSON.stringify(normalizePreset(preset)));
+  const savedCurrentPreset = presets.find((item) => item.id === preset.id);
+  const changedFields = diffPresetFields(savedCurrentPreset ? normalizePreset(savedCurrentPreset) : undefined, normalizePreset(preset));
+  const presetDirty = changedFields.length > 0;
   const meaningfulChanges =
     presetDirty &&
-    Boolean(presets.some((item) => item.id === preset.id) || preset.engineId || preset.modelPath || preset.extraArgs || Object.values(preset.officialArgs).some((item) => item.enabled));
+    Boolean(savedCurrentPreset || preset.engineId || preset.modelPath || preset.extraArgs || Object.values(preset.officialArgs).some((item) => item.enabled));
+  const unsavedDetails = [
+    ...(meaningfulChanges ? changedFields : []),
+    ...(anyCommandPending ? ['参数汇总中有未应用的手动命令'] : []),
+  ];
+  const unsavedDetailsRef = useRef<{ name: string; items: string[] }>({ name: '', items: [] });
+  unsavedDetailsRef.current = { name: preset.name || '当前配置', items: unsavedDetails };
   useEffect(() => {
     if (typeof window.llama.setUnsavedChanges === 'function') window.llama.setUnsavedChanges(meaningfulChanges || anyCommandPending);
   }, [meaningfulChanges, anyCommandPending]);
+
+  useEffect(() => {
+    if (typeof window.llama?.onConfirmQuit !== 'function') return;
+    return window.llama.onConfirmQuit(async ({ requestId }) => {
+      const { name, items } = unsavedDetailsRef.current;
+      const detailText = items.length ? `未保存项目：${items.join('、')}。` : '配置或参数汇总有未保存的修改。';
+      const confirmed = await confirmDialog({
+        title: `退出前确认（${name}）`,
+        message: `${detailText}退出会丢弃这些修改，并停止正在运行的服务。`,
+        confirmLabel: '退出并放弃修改',
+        cancelLabel: '返回编辑',
+        danger: true,
+      });
+      window.llama?.replyConfirmQuit?.(requestId, confirmed);
+    });
+  }, []);
 
   const selectPreset = async (item: Preset) => {
     if (item.id === preset.id) return;
@@ -745,7 +770,7 @@ export default function SimpleApp() {
             </div>
           </header>
           <div key={page} className="s-page-stage">
-          {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} directories={settings.modelDirectories} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDuplicate={duplicatePreset} onDelete={deletePreset} onSave={savePreset} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} onCreateFromCommand={async (next) => { const normalized = normalizePreset(next); await window.llama.savePreset(normalized); setPresets((items) => [...items, normalized]); setPreset(normalized); setNotice(`已从命令创建预设：${normalized.name}`); }} onAddEngine={addEngine} onAddModels={addModels} />}
+          {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} directories={settings.modelDirectories} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDuplicate={duplicatePreset} onDelete={deletePreset} onSave={savePreset} onSaveAndRestart={async () => { await savePreset(); await restart(); }} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} onCreateFromCommand={async (next) => { const normalized = normalizePreset(next); await window.llama.savePreset(normalized); setPresets((items) => [...items, normalized]); setPreset(normalized); setNotice(`已从命令创建预设：${normalized.name}`); }} onAddEngine={addEngine} onAddModels={addModels} />}
           {page === 'models' && <ModelsView models={models} engines={engines} loading={modelsLoading} query={query} directories={settings.modelDirectories} modelMeta={settings.modelMeta} onQuery={setQuery} onAddDirectory={addModels} onScan={() => scan(settings.modelDirectories, settings.favorites, settings.recentModels || [])} onRemoveDirectory={removeModels} onUse={useModelAsset} onToggleFavorite={toggleFavorite} onUpdateMeta={updateModelMeta} onCheck={(model) => window.llama.checkModel(model.path)} />}
           {page === 'server' && <ServerView state={state} pool={pool} preset={state.preset || preset} presets={presets} models={models} apiEndpoint={apiEndpoint} onStart={start} onStartPreset={startPreset} onStop={stop} onSelectInstance={selectInstance} onStopAll={stopAllInstances} onRestart={restart} onOpenWebUI={openWebUI} onCopy={copyText} onClearLogs={runtimeLogs.clear} onOpenLogs={openLogs} onClearDiskLogs={clearDiskLogs} />}
           {page === 'chat' && <PlaygroundView state={state} pool={pool} preset={state.preset || preset} models={models} onGoLaunch={() => setPage('launch')} onStart={start} />}

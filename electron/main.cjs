@@ -139,7 +139,7 @@ function registered(file, directories) {
     });
   } catch { return false; }
 }
-async function validateLaunch(input) {
+async function validateLaunch(input, { allowSelfPort = false } = {}) {
   const preset = normalizePreset(input?.preset), engine = input?.engine, checks = [];
   const inspection = await inspectAsync(engine?.path);
   checks.push({ name: '引擎文件', ok: inspection.valid === true, detail: inspection.executablePath || inspection.message, advice: '重新选择有效的 llama.cpp 引擎目录。' });
@@ -169,7 +169,24 @@ async function validateLaunch(input) {
   const validHost = ['127.0.0.1', '0.0.0.0'].includes(preset.host);
   checks.push({ name: '监听地址', ok: validHost, detail: preset.host, advice: '请选择本机或局域网监听。' });
   const freePort = validPort && validHost && await isPortFree(preset.port, preset.host);
-  checks.push({ name: '端口', ok: freePort, detail: !validPort ? '端口应为 1–65535 的整数' : freePort ? `${preset.port} 可用` : `Port ${preset.port} is already in use.`, advice: '更换端口或停止占用它的程序。' });
+  const selfRunningOnPort =
+    allowSelfPort &&
+    !freePort &&
+    Object.values(pool.snapshot().instances || {}).some(
+      inst => (inst.status === 'ready' || inst.status === 'starting') && inst.preset?.id === preset.id && Number(inst.preset?.port) === Number(preset.port),
+    );
+  checks.push({
+    name: '端口',
+    ok: freePort || selfRunningOnPort,
+    detail: !validPort
+      ? '端口应为 1–65535 的整数'
+      : selfRunningOnPort
+        ? `${preset.port} 当前预设运行中`
+        : freePort
+          ? `${preset.port} 可用`
+          : `Port ${preset.port} is already in use.`,
+    advice: '更换端口或停止占用它的程序。',
+  });
   checks.push({ name: '局域网安全', ok: preset.host === '127.0.0.1' || Boolean(preset.apiKey.trim()), detail: preset.host === '127.0.0.1' ? '仅本机监听' : '局域网监听需要 API Key', advice: '设置 API Key 后再启动。' });
   let args;
   try {
@@ -505,7 +522,7 @@ function registerIpc() {
   ipcMain.handle('server:state', () => server);
   ipcMain.handle('server:open-webui', async () => { if (server.status !== 'ready' || !server.endpoint) throw Error('The llama.cpp service is not ready.'); const endpoint = new URL(server.endpoint); const target = `http://127.0.0.1:${endpoint.port || '80'}/`; await shell.openExternal(target); return target; });
   ipcMain.handle('app:open-release-page', async () => { const target = 'https://github.com/ggml-org/llama.cpp/releases'; await shell.openExternal(target); return target; });
-  ipcMain.handle('server:validate', async (_event, input) => (await validateLaunch(input)).checks);
+  ipcMain.handle('server:validate', async (_event, input) => (await validateLaunch(input, { allowSelfPort: true })).checks);
   ipcMain.handle('server:stats', () => serverStats());
   ipcMain.handle('system:monitor', async () => {
     const settings = json('settings.json', { modelDirectories: [] });
@@ -837,7 +854,24 @@ else app.whenReady().then(async () => {
 app.on('second-instance', () => { if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
 const quitGuard = createQuitGuard({
   isDirty: () => !smokeTest && hasUnsavedChanges,
-  confirm: async () => (await dialog.showMessageBox(win, { type: 'question', title: '未保存修改', message: '配置或参数汇总有未保存、未应用的修改。', detail: '退出会丢弃这些修改；正在运行的服务会在确认后停止。', buttons: ['返回编辑', '退出并放弃修改'], defaultId: 0, cancelId: 0, noLink: true })).response === 1,
+  confirm: async () => {
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      const requestId = crypto.randomUUID();
+      return new Promise(resolve => {
+        const handler = (event, payload) => {
+          if (event.sender !== win?.webContents || payload?.requestId !== requestId) return;
+          ipcMain.removeListener('app:confirm-quit-reply', handler);
+          resolve(Boolean(payload?.confirmed));
+        };
+        ipcMain.on('app:confirm-quit-reply', handler);
+        win.webContents.send('app:confirm-quit', { requestId });
+      });
+    }
+    return (await dialog.showMessageBox(win, { type: 'question', title: '未保存修改', message: '配置或参数汇总有未保存、未应用的修改。', detail: '退出会丢弃这些修改；正在运行的服务会在确认后停止。', buttons: ['返回编辑', '退出并放弃修改'], defaultId: 0, cancelId: 0, noLink: true })).response === 1;
+  },
   stop: () => pool.stopAll(), flush: () => logBuffer.flush(), quit: () => app.quit(),
   onError: error => dialog.showErrorBox('退出失败', error.message),
 });

@@ -192,8 +192,8 @@ export function computeAutoTuneRecommendation(
   const totalVramMB = gpus.reduce((sum, gpu) => sum + Math.max(0, gpu.memTotalMB || 0), 0);
   const availVramMB = gpus.reduce((sum, gpu) => sum + Math.max(0, (gpu.memTotalMB || 0) - (gpu.memUsedMB || 0)), 0);
   const hasGpu = totalVramMB > 0;
-  const maxModelCtx = model.contextLength && model.contextLength >= 2048 ? model.contextLength : 65536;
-  const ctxCandidates = [32768, 16384, 8192, 4096].filter((c) => c <= maxModelCtx);
+  const maxModelCtx = model.contextLength && model.contextLength >= 2048 ? model.contextLength : 131072;
+  const ctxCandidates = [262144, 131072, 65536, 32768, 16384, 8192, 4096].filter((c) => c <= maxModelCtx);
   if (ctxCandidates.length === 0) ctxCandidates.push(4096);
 
   const reasons: string[] = [];
