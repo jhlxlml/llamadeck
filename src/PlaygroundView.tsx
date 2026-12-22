@@ -3,6 +3,7 @@ import type { BenchmarkRecord, InstancePoolSnapshot, Model, Preset, ServerState 
 import UiIcon from './UiIcon';
 import MarkdownView from './MarkdownView';
 import BenchmarkHistoryPanel from './components/BenchmarkHistoryPanel';
+import PromptLibraryModal, { loadCustomPrompts, saveCustomPrompts, type CustomPrompt } from './components/PromptLibraryModal';
 import { toastStore } from './toast-store';
 import { useI18n } from './i18n-context';
 
@@ -151,6 +152,9 @@ export default function PlaygroundView({
   const [benchmarkHistory, setBenchmarkHistory] = useState<BenchmarkRecord[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [devPanelOpen, setDevPanelOpen] = useState(false);
+  const [customPrompts, setCustomPrompts] = useState<CustomPrompt[]>(() => loadCustomPrompts());
+  const [promptLibOpen, setPromptLibOpen] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const [jsonMode, setJsonMode] = useState(false);
   const [jsonSchemaText, setJsonSchemaText] = useState(defaultJsonSchema);
   const [toolsMode, setToolsMode] = useState(false);
@@ -578,8 +582,53 @@ export default function PlaygroundView({
     );
   }
 
+  const downloadTextFile = (filename: string, content: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportChatFile = (format: 'md' | 'json') => {
+    if (!messages.length) return;
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    if (format === 'json') {
+      const payload = { exportedAt: new Date().toISOString(), model: modelName, systemPrompt, messages };
+      downloadTextFile(`llamadeck-chat-${stamp}.json`, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+      toastStore.push('已导出 JSON 对话文件。', 'success');
+      return;
+    }
+    const md = [
+      `# ${modelName}`,
+      systemPrompt.trim() ? `> System: ${systemPrompt.trim()}\n` : '',
+      ...messages.map((m) => `## ${m.role === 'user' ? 'User' : 'Assistant'}\n\n${m.content}`),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    downloadTextFile(`llamadeck-chat-${stamp}.md`, md, 'text/markdown;charset=utf-8');
+    toastStore.push('已导出 Markdown 对话文件。', 'success');
+  };
+
   return (
-    <section className="s-card s-chat-shell">
+    <section
+      className={`s-card s-chat-shell ${dragOver ? 'is-dragover' : ''}`}
+      onDragOver={(e) => {
+        if ([...e.dataTransfer.types].includes('Files')) {
+          e.preventDefault();
+          setDragOver(true);
+        }
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        const imgFile = [...e.dataTransfer.files].find((f) => f.type.startsWith('image/'));
+        if (imgFile) attachFile(imgFile);
+      }}
+    >
       <div className="s-chat-top">
         <div className="s-chat-title-wrap">
           <strong className="s-section-title">
@@ -646,7 +695,23 @@ export default function PlaygroundView({
           {builtInPrompts.map((tpl) => (
             <option key={tpl.label} value={tpl.value}>{tpl.label}</option>
           ))}
+          {customPrompts.length > 0 && (
+            <optgroup label="自定义提示词库">
+              {customPrompts.map((tpl) => (
+                <option key={tpl.id} value={tpl.value}>{tpl.label}</option>
+              ))}
+            </optgroup>
+          )}
         </select>
+        <button
+          type="button"
+          className="s-icon-btn-sm"
+          title="管理系统提示词库"
+          aria-label="管理系统提示词库"
+          onClick={() => setPromptLibOpen(true)}
+        >
+          <UiIcon name="sparkles" size={14} />
+        </button>
         <input
           type="text"
           value={systemPrompt}
@@ -774,9 +839,17 @@ export default function PlaygroundView({
           {!sessions.length && <span className="s-chat-session-empty">{t.chat.sessionEmpty}</span>}
         </div>
         {messages.length > 0 && (
-          <button type="button" className="s-icon-btn-sm" title={t.chat.exportMd} aria-label={t.chat.exportMd} onClick={() => void exportMarkdown()}>
-            <UiIcon name="copy" size={13} />
-          </button>
+          <div className="s-settings-buttons">
+            <button type="button" className="s-icon-btn-sm" title={t.chat.exportMd} aria-label={t.chat.exportMd} onClick={() => void exportMarkdown()}>
+              <UiIcon name="copy" size={13} />
+            </button>
+            <button type="button" className="s-icon-btn-sm" title="下载 Markdown 文件" aria-label="下载 Markdown 文件" onClick={() => exportChatFile('md')}>
+              <UiIcon name="download" size={13} />
+            </button>
+            <button type="button" className="s-icon-btn-sm" title="下载 JSON 文件" aria-label="下载 JSON 文件" onClick={() => exportChatFile('json')}>
+              <UiIcon name="file" size={13} />
+            </button>
+          </div>
         )}
       </div>
 
@@ -962,6 +1035,17 @@ export default function PlaygroundView({
       </div>
       </>
       )}
+      <PromptLibraryModal
+        open={promptLibOpen}
+        prompts={customPrompts}
+        currentSystemPrompt={systemPrompt}
+        onSaveList={(next) => {
+          setCustomPrompts(next);
+          saveCustomPrompts(next);
+        }}
+        onApply={(value) => setSystemPrompt(value)}
+        onClose={() => setPromptLibOpen(false)}
+      />
     </section>
   );
 }

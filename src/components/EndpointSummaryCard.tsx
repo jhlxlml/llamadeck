@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Model, Preset, ServerState } from '../types';
 import UiIcon from '../UiIcon';
 import { useI18n } from '../i18n-context';
+import ConnectGuideModal from './ConnectGuideModal';
 
 export default function EndpointSummaryCard({
   preset,
@@ -14,6 +15,7 @@ export default function EndpointSummaryCard({
 }) {
   const { t } = useI18n();
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const endpointHost = preset.host === '0.0.0.0' ? '127.0.0.1' : (preset.host || '127.0.0.1');
   const endpointBase = `http://${endpointHost}:${preset.port || 8080}`;
 
@@ -42,6 +44,15 @@ export default function EndpointSummaryCard({
           >
             <UiIcon name={copiedEndpoint ? 'check' : 'copy'} size={13} />
           </button>
+          <button
+            type="button"
+            className="s-endpoint-copy"
+            title="外部客户端接入向导"
+            aria-label="外部客户端接入向导"
+            onClick={() => setGuideOpen(true)}
+          >
+            <UiIcon name="terminal" size={13} />
+          </button>
         </div>
       </div>
       <div className="s-endpoint-row">
@@ -62,6 +73,13 @@ export default function EndpointSummaryCard({
           {state.phase === 'ready' ? '运行中' : state.phase === 'starting' ? '启动中' : state.phase === 'failed' ? '异常' : '未启动'}
         </span>
       </div>
+      <ConnectGuideModal
+        open={guideOpen}
+        endpointBase={endpointBase}
+        modelName={selectedModel?.name || preset.name || 'local-model'}
+        apiKey={preset.apiKey || ''}
+        onClose={() => setGuideOpen(false)}
+      />
     </div>
   );
 }

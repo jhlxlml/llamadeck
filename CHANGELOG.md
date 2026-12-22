@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.0 (2026-12-22)
+- **外部客户端一键接入向导**：启动页端点信息卡新增「接入向导」入口，自动带入当前端口、API Key 与模型名称，一键复制 `curl`、`Python (OpenAI)`、`Node.js`、`Cline / Roo Code`、`Cherry Studio / Cursor` 接入代码与配置。
+- **自定义系统提示词库**：对话测试台新增可视化系统提示词管理弹窗，支持保存、复用与删除多套自定义 System Prompt，并自动汇入顶部模板下拉菜单。
+- **对话文件导出与拖拽看图**：支持一键将当前对话导出下载为 `.md` 或 `.json` 文件；测试台支持直接拖拽图片文件到对话区触发多模态识图。
+- **无损架构瘦身**：声明式重构 `UiIcon`（-84%）、抽离 `electron/ipc/chat.cjs`、清理 `design-system.css` 死代码与重复声明（-48.6%，保持 0 个 `!important`），全仓净精简 ~2,200 行代码。
+
 ## v1.0.0 (2026-12-22)
 - **架构模块化重构**：将启动页与测试台的高体量视图拆分为独立组件（`PresetBar`、`ImportCommandModal`、`EndpointSummaryCard`、`BenchmarkHistoryPanel`），并将 Electron 主进程的应用版本检查与便携包更新逻辑抽离至独立 IPC 模块（`electron/ipc/app-update.cjs`），提升可维护性与长期演进能力。
 - **模型库按家族分组视图**：模型库新增 `平铺 | 按家族` 视图切换，基于语义身份提取自动将同系列主模型（多量化版本）及其配套的 `DFlash / mmproj / LoRA` 归组展示，附带各类型色点与家族总占用统计。

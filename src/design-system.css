@@ -1913,6 +1913,19 @@
 .s-family-meta { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); flex-shrink: 0; }
 .s-family-dots { display: inline-flex; align-items: center; gap: 4px; }
 .s-family-body { padding: 10px; display: grid; gap: 8px; border-top: 1px solid var(--line); }
+
+/* Connect Guide & Prompt Library Modals + Drag-Drop Chat */
+.s-connect-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.s-connect-code-wrap { display: grid; gap: 10px; }
+.s-connect-code { margin: 0; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-muted); font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace; font-size: 12px; line-height: 1.55; overflow-x: auto; white-space: pre; color: var(--text); }
+.s-prompt-lib-form { display: grid; gap: 8px; margin-bottom: 14px; }
+.s-prompt-lib-list { display: grid; gap: 8px; max-height: 280px; overflow-y: auto; }
+.s-prompt-lib-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-muted); }
+.s-prompt-lib-item > div:first-child { min-width: 0; display: grid; gap: 2px; }
+.s-prompt-lib-item strong { font-size: 13px; color: var(--text); }
+.s-prompt-lib-item small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-chat-shell.is-dragover { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent); }
+
 @media (max-width: 1040px) {
   .s-monitor-hero, .s-spark-grid, .s-monitor-bottom, .s-gpu-grid { grid-template-columns: minmax(0, 1fr); }
 }
