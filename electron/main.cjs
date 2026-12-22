@@ -19,13 +19,13 @@ const { createWatchdog } = require('./services/watchdog.cjs');
 const { searchGgufModels, listRepoGgufFiles, createDownloadManager, cleanupPartFiles } = require('./services/model-downloader.cjs');
 const { createModelToolRunner } = require('./services/model-tools.cjs');
 const { registerAppUpdateIpc } = require('./ipc/app-update.cjs');
+const { registerChatIpc } = require('./ipc/chat.cjs');
 const downloadManager = createDownloadManager();
 const modelToolRunner = createModelToolRunner();
 const os = require('os');
 let win;
 let tray;
 let server = { status: 'stopped' };
-const activeChatReqs = new Map();
 let lastLaunchApiKey = '';
 let hasUnsavedChanges = false;
 let lastThermalAlertAt = 0;
@@ -547,44 +547,14 @@ function registerIpc() {
     } catch {}
     return snapshot;
   });
-  ipcMain.handle('server:models', async () => {
-    try {
-      const data = await localServerGet('/v1/models', 2500);
-      return Array.isArray(data?.data) ? data.data.map(item => String(item.id || '')).filter(Boolean) : [];
-    } catch { return []; }
-  });
-  ipcMain.handle('server:slots', async () => {
-    try {
-      const data = await localServerGet('/slots', 2000);
-      if (!Array.isArray(data)) return [];
-      return data.map(slot => ({
-        id: Number(slot.id ?? 0),
-        isProcessing: Boolean(slot.is_processing),
-        nCtx: Number(slot.n_ctx || 0),
-        nPast: Number(slot.next_token?.[0]?.n_decoded || slot.n_past || 0),
-      }));
-    } catch { return []; }
-  });
-  ipcMain.handle('benchmarks:list', () => {
-    try {
-      const file = path.join(ensure(), 'benchmarks.json');
-      if (!fs.existsSync(file)) return [];
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return Array.isArray(parsed) ? parsed : [];
-    } catch { return []; }
-  });
-  ipcMain.handle('benchmarks:save', (_event, entry) => {
-    const file = path.join(ensure(), 'benchmarks.json');
-    let list = [];
-    try { if (fs.existsSync(file)) list = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-    if (!Array.isArray(list)) list = [];
-    const next = [entry, ...list].slice(0, 30);
-    fs.writeFileSync(file, JSON.stringify(next, null, 2));
-    return next;
-  });
-  ipcMain.handle('benchmarks:clear', () => {
-    try { fs.rmSync(path.join(ensure(), 'benchmarks.json'), { force: true }); } catch {}
-    return [];
+  const { abortAllChats } = registerChatIpc({
+    ipcMain,
+    ensure,
+    pool,
+    getServer: () => server,
+    getLastApiKey: () => lastLaunchApiKey,
+    localServerGet,
+    getWin: () => win,
   });
   ipcMain.handle('app:login-item-get', () => {
     try { return Boolean(app.getLoginItemSettings().openAtLogin); } catch { return false; }
@@ -603,96 +573,14 @@ function registerIpc() {
   });
   ipcMain.handle('server:stop', (_event, id) => {
     watchdog.recordManualStop();
-    for (const req of activeChatReqs.values()) { try { req.destroy(); } catch {} }
-    activeChatReqs.clear();
+    abortAllChats();
     return pool.stop(id);
   });
   ipcMain.handle('instances:list', () => pool.snapshot());
   ipcMain.handle('instances:select', (_event, id) => pool.select(id));
   ipcMain.handle('instances:stop-all', () => {
-    for (const req of activeChatReqs.values()) { try { req.destroy(); } catch {} }
-    activeChatReqs.clear();
+    abortAllChats();
     return pool.stopAll();
-  });
-  ipcMain.handle('server:chat-abort', () => {
-    for (const req of activeChatReqs.values()) { try { req.destroy(); } catch {} }
-    activeChatReqs.clear();
-    return true;
-  });
-  ipcMain.handle('server:chat-start', (_event, input) => {
-    const targetState = input?.instanceId ? pool.snapshot().instances[String(input.instanceId)] : server;
-    if (!targetState || targetState.status !== 'ready' || !targetState.endpoint) throw Error('服务尚未就绪，请先启动模型服务。');
-    const requestId = String(input?.id || crypto.randomUUID());
-    const messages = Array.isArray(input?.messages) ? input.messages : [];
-    const endpoint = new URL(targetState.endpoint);
-    const body = JSON.stringify({
-      model: String(input?.model || 'local-model'),
-      messages,
-      stream: true,
-      ...(typeof input?.temperature === 'number' && Number.isFinite(input.temperature) ? { temperature: input.temperature } : {}),
-      ...(typeof input?.maxTokens === 'number' && input.maxTokens > 0 ? { max_tokens: input.maxTokens } : {}),
-      ...(input?.responseFormat && typeof input.responseFormat === 'object' ? { response_format: input.responseFormat } : {}),
-      ...(Array.isArray(input?.tools) && input.tools.length > 0 ? { tools: input.tools } : {}),
-    });
-    const sendChatEvent = payload => { if (win && !win.isDestroyed()) win.webContents.send('server:chat-event', payload); };
-    const startedAt = Date.now();
-    let firstTokenAt = 0;
-    let completionChunks = 0;
-    let buffer = '';
-    const apiKey = targetState.preset?.apiKey || lastLaunchApiKey;
-    const headers = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) };
-    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-    const req = http.request(
-      { hostname: '127.0.0.1', port: Number(endpoint.port) || 80, path: '/v1/chat/completions', method: 'POST', headers },
-      res => {
-        if (res.statusCode && res.statusCode >= 400) {
-          let errText = '';
-          res.on('data', chunk => { errText += chunk.toString('utf8'); });
-          res.on('end', () => { activeChatReqs.delete(requestId); sendChatEvent({ id: requestId, type: 'error', message: `HTTP ${res.statusCode}: ${errText.slice(0, 400)}` }); });
-          return;
-        }
-        res.setEncoding('utf8');
-        res.on('data', chunk => {
-          buffer += chunk;
-          const lines = buffer.split(/\r?\n/);
-          buffer = lines.pop() || '';
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line.startsWith('data:')) continue;
-            const data = line.slice(5).trim();
-            if (!data || data === '[DONE]') continue;
-            try {
-              const parsed = JSON.parse(data);
-              const delta = parsed?.choices?.[0]?.delta;
-              const content = typeof delta?.content === 'string' ? delta.content : '';
-              const reasoning = typeof delta?.reasoning_content === 'string' ? delta.reasoning_content : '';
-              const toolCalls = Array.isArray(delta?.tool_calls) ? delta.tool_calls : undefined;
-              if (content || reasoning || toolCalls) {
-                if (!firstTokenAt) firstTokenAt = Date.now();
-                completionChunks += 1;
-                sendChatEvent({ id: requestId, type: 'delta', content, reasoning, ...(toolCalls ? { toolCalls } : {}) });
-              }
-            } catch {}
-          }
-        });
-        res.on('end', () => {
-          activeChatReqs.delete(requestId);
-          const elapsedMs = Math.max(1, Date.now() - startedAt);
-          const ttftMs = firstTokenAt ? firstTokenAt - startedAt : elapsedMs;
-          const genMs = firstTokenAt ? Math.max(1, Date.now() - firstTokenAt) : elapsedMs;
-          const tps = completionChunks ? Number((completionChunks / (genMs / 1000)).toFixed(1)) : 0;
-          sendChatEvent({ id: requestId, type: 'done', ttftMs, elapsedMs, completionTokens: completionChunks, tps });
-        });
-      },
-    );
-    req.on('error', error => {
-      activeChatReqs.delete(requestId);
-      sendChatEvent({ id: requestId, type: 'error', message: error.message });
-    });
-    activeChatReqs.set(requestId, req);
-    req.write(body);
-    req.end();
-    return { id: requestId };
   });
   ipcMain.handle('diagnostics:run', async () => {
     const diagnostics = []; try { ensure(); diagnostics.push({ name: 'Portable data directory', level: 'ok', detail: root() }); } catch (error) { diagnostics.push({ name: 'Portable data directory', level: 'error', detail: String(error), advice: 'Move the application to a writable folder.' }); }

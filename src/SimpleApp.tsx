@@ -106,7 +106,7 @@ export default function SimpleApp() {
   const [page, setPage] = useState<Page>('launch');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState('0.5.0');
+  const [appVersion, setAppVersion] = useState('1.0.0');
   const [hasAppUpdate, setHasAppUpdate] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
     () => localStorage.getItem('llamadesk-sidebar-collapsed') === '1',
