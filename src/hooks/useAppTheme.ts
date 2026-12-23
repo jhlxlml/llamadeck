@@ -6,7 +6,7 @@ export function useAppTheme() {
     localStorage.getItem('llamadesk-theme') === 'dark' ? 'dark' : 'light',
   );
   const [themeColor, setThemeColorState] = useState<ThemeColor>(
-    () => (localStorage.getItem('llamadesk-theme-color') as ThemeColor) || 'violet',
+    () => (localStorage.getItem('llamadesk-theme-color') as ThemeColor) || 'teal',
   );
 
   useEffect(() => {
