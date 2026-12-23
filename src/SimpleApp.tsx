@@ -23,7 +23,7 @@ import { messagesFor } from './i18n';
 import { useAppTheme } from './hooks/useAppTheme';
 import { useModelLibrary } from './hooks/useModelLibrary';
 import { useServerSession } from './hooks/useServerSession';
-import type { Engine, Language, Model, ModelMeta, Preset, Settings, ThemeColor } from './types';
+import type { Engine, HardwareSnapshot, Language, Model, ModelMeta, Preset, Settings, ThemeColor } from './types';
 
 const emptyPreset: Preset = {
   id: 'default',
@@ -106,8 +106,9 @@ export default function SimpleApp() {
   const [page, setPage] = useState<Page>('launch');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState('1.1.0');
+  const [appVersion, setAppVersion] = useState('1.2.0');
   const [hasAppUpdate, setHasAppUpdate] = useState(false);
+  const [hardware, setHardware] = useState<HardwareSnapshot | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
     () => localStorage.getItem('llamadesk-sidebar-collapsed') === '1',
   );
@@ -118,6 +119,17 @@ export default function SimpleApp() {
       return next;
     });
   };
+  useEffect(() => {
+    if (typeof window.llama?.systemMonitor !== 'function') return;
+    let active = true;
+    const poll = () => {
+      if (document.visibilityState === 'hidden') return;
+      window.llama.systemMonitor!().then((snap) => { if (active) setHardware(snap); }).catch(() => {});
+    };
+    poll();
+    const timer = window.setInterval(poll, 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
   const [settings, setSettings] = useState<Settings>({ language: 'zh-CN', modelDirectories: [], engines: [], favorites: [] });
   const [preset, setPreset] = useState<Preset>(emptyPreset);
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -686,6 +698,34 @@ export default function SimpleApp() {
             ))}
           </nav>
 
+          {hardware && (() => {
+            const gpu = hardware.gpus?.[0];
+            const usedGB = gpu ? (gpu.memUsedMB / 1024).toFixed(1) : (hardware.memory.usedMB / 1024).toFixed(1);
+            const totalGB = gpu ? (gpu.memTotalMB / 1024).toFixed(1) : (hardware.memory.totalMB / 1024).toFixed(1);
+            const pct = gpu && gpu.memTotalMB > 0
+              ? Math.min(100, Math.round((gpu.memUsedMB / gpu.memTotalMB) * 100))
+              : Math.min(100, Math.round(hardware.memory.usedPercent || 0));
+            const label = gpu ? gpu.name.replace(/^NVIDIA\s+GeForce\s+/i, '').replace(/^AMD\s+Radeon\s+/i, '') : '系统内存';
+            return (
+              <button
+                type="button"
+                className="s-sidebar-hw"
+                title={`${label} · ${usedGB} / ${totalGB} GB${gpu?.tempC != null ? ` · ${gpu.tempC}°C` : ''}`}
+                onClick={() => setPage('monitor')}
+              >
+                <div className="s-sidebar-hw-head">
+                  <span className="s-sidebar-hw-name"><UiIcon name="cpu" size={13} />{label}</span>
+                  <span className="s-sidebar-hw-val">
+                    {usedGB}/{totalGB}G{gpu?.tempC != null ? ` · ${gpu.tempC}°C` : ''}
+                  </span>
+                </div>
+                <div className="s-sidebar-hw-bar">
+                  <i className={pct >= 88 ? 'hot' : pct >= 68 ? 'warm' : 'cool'} style={{ width: `${pct}%` }} />
+                </div>
+              </button>
+            );
+          })()}
+
           <div className={`s-sidebar-card ${statusClass}`}>
             <button
               type="button"
@@ -771,7 +811,7 @@ export default function SimpleApp() {
           </header>
           <div key={page} className="s-page-stage">
           {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} directories={settings.modelDirectories} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDuplicate={duplicatePreset} onDelete={deletePreset} onSave={savePreset} onSaveAndRestart={async () => { await savePreset(); await restart(); }} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} onCreateFromCommand={async (next) => { const normalized = normalizePreset(next); await window.llama.savePreset(normalized); setPresets((items) => [...items, normalized]); setPreset(normalized); setNotice(`已从命令创建预设：${normalized.name}`); }} onAddEngine={addEngine} onAddModels={addModels} />}
-          {page === 'models' && <ModelsView models={models} engines={engines} loading={modelsLoading} query={query} directories={settings.modelDirectories} modelMeta={settings.modelMeta} onQuery={setQuery} onAddDirectory={addModels} onScan={() => scan(settings.modelDirectories, settings.favorites, settings.recentModels || [])} onRemoveDirectory={removeModels} onUse={useModelAsset} onToggleFavorite={toggleFavorite} onUpdateMeta={updateModelMeta} onCheck={(model) => window.llama.checkModel(model.path)} />}
+          {page === 'models' && <ModelsView models={models} engines={engines} hardware={hardware} loading={modelsLoading} query={query} directories={settings.modelDirectories} modelMeta={settings.modelMeta} onQuery={setQuery} onAddDirectory={addModels} onScan={() => scan(settings.modelDirectories, settings.favorites, settings.recentModels || [])} onRemoveDirectory={removeModels} onUse={useModelAsset} onToggleFavorite={toggleFavorite} onUpdateMeta={updateModelMeta} onCheck={(model) => window.llama.checkModel(model.path)} />}
           {page === 'server' && <ServerView state={state} pool={pool} preset={state.preset || preset} presets={presets} models={models} apiEndpoint={apiEndpoint} onStart={start} onStartPreset={startPreset} onStop={stop} onSelectInstance={selectInstance} onStopAll={stopAllInstances} onRestart={restart} onOpenWebUI={openWebUI} onCopy={copyText} onClearLogs={runtimeLogs.clear} onOpenLogs={openLogs} onClearDiskLogs={clearDiskLogs} />}
           {page === 'chat' && <PlaygroundView state={state} pool={pool} preset={state.preset || preset} models={models} onGoLaunch={() => setPage('launch')} onStart={start} />}
           {page === 'monitor' && <MonitorView state={state} />}

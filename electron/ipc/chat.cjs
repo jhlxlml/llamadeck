@@ -81,6 +81,7 @@ function registerChatIpc({ ipcMain, ensure, pool, getServer, getLastApiKey, loca
       ...(typeof input?.maxTokens === 'number' && input.maxTokens > 0 ? { max_tokens: input.maxTokens } : {}),
       ...(input?.responseFormat && typeof input.responseFormat === 'object' ? { response_format: input.responseFormat } : {}),
       ...(Array.isArray(input?.tools) && input.tools.length > 0 ? { tools: input.tools } : {}),
+      ...(typeof input?.enableThinking === 'boolean' ? { chat_template_kwargs: { enable_thinking: input.enableThinking } } : {}),
     });
     const sendChatEvent = (payload) => {
       const win = getWin();

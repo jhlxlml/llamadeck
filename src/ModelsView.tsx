@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Engine, Model, ModelMeta } from './types';
+import type { Engine, HardwareSnapshot, Model, ModelMeta } from './types';
 import UiIcon, { type UiIconName } from './UiIcon';
 import { useI18n } from './i18n-context';
 import ModelDownloaderModal from './ModelDownloaderModal';
@@ -7,17 +7,19 @@ import ModelToolsModal from './ModelToolsModal';
 import { confirmDialog } from './confirm-dialog';
 import { toastStore } from './toast-store';
 import { groupModelsByFamily } from './asset-matcher';
+import { evaluateModelQuickFit } from './auto-tune';
 
 type CheckResult = { valid: boolean; message: string; size?: number; modifiedAt?: number };
 const formatSize = (size: number) => size >= 1073741824 ? `${(size / 1073741824).toFixed(2)} GB` : `${(size / 1048576).toFixed(1)} MB`;
-type Props = { models: Model[]; engines?: Engine[]; query: string; directories: string[]; loading?: boolean; modelMeta?: Record<string, ModelMeta>; onQuery: (value: string) => void; onAddDirectory: () => void; onScan: () => void; onRemoveDirectory: (directory: string) => void; onUse: (model: Model) => void; onToggleFavorite: (model: Model) => void; onUpdateMeta?: (path: string, meta: ModelMeta) => void; onCheck: (model: Model) => Promise<CheckResult> };
+type Props = { models: Model[]; engines?: Engine[]; hardware?: HardwareSnapshot | null; query: string; directories: string[]; loading?: boolean; modelMeta?: Record<string, ModelMeta>; onQuery: (value: string) => void; onAddDirectory: () => void; onScan: () => void; onRemoveDirectory: (directory: string) => void; onUse: (model: Model) => void; onToggleFavorite: (model: Model) => void; onUpdateMeta?: (path: string, meta: ModelMeta) => void; onCheck: (model: Model) => Promise<CheckResult> };
 
-export default function ModelsView({ models, engines = [], query, directories, loading = false, modelMeta = {}, onQuery, onAddDirectory, onScan, onRemoveDirectory, onUse, onToggleFavorite, onUpdateMeta, onCheck }: Props) {
+export default function ModelsView({ models, engines = [], hardware = null, query, directories, loading = false, modelMeta = {}, onQuery, onAddDirectory, onScan, onRemoveDirectory, onUse, onToggleFavorite, onUpdateMeta, onCheck }: Props) {
   const { t } = useI18n();
   const [visibleCount, setVisibleCount] = useState(80);
   const [kindFilter, setKindFilter] = useState<'all' | Model['kind']>('all');
   const [quantFilter, setQuantFilter] = useState('all');
   const [tagFilter, setTagFilter] = useState('all');
+  const [fitOnly, setFitOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'default' | 'size-desc' | 'size-asc' | 'name'>('default');
   const [viewMode, setViewMode] = useState<'flat' | 'grouped'>('flat');
   const [detail, setDetail] = useState<{ model: Model; check?: CheckResult; loading: boolean } | null>(null);
@@ -49,22 +51,23 @@ export default function ModelsView({ models, engines = [], query, directories, l
   const quantizations = useMemo(() => [...new Set(models.map((model) => model.quantization).filter(Boolean) as string[])].sort(), [models]);
   const allTags = useMemo(() => [...new Set(Object.values(modelMeta).flatMap((item) => item?.tags || []))].sort(), [modelMeta]);
   const totalSizeBytes = useMemo(() => models.reduce((sum, item) => sum + (item.size || 0), 0), [models]);
-  const filtered = useMemo(() => models.filter((model) => kindFilter === 'all' || model.kind === kindFilter).filter((model) => quantFilter === 'all' || model.quantization === quantFilter).filter((model) => tagFilter === 'all' || (modelMeta[model.path]?.tags || []).includes(tagFilter)).filter((model) => `${model.name} ${model.architecture || ''} ${model.quantization || ''} ${(modelMeta[model.path]?.tags || []).join(' ')} ${modelMeta[model.path]?.note || ''}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
+  const filtered = useMemo(() => models.filter((model) => kindFilter === 'all' || model.kind === kindFilter).filter((model) => quantFilter === 'all' || model.quantization === quantFilter).filter((model) => tagFilter === 'all' || (modelMeta[model.path]?.tags || []).includes(tagFilter)).filter((model) => !fitOnly || !hardware || evaluateModelQuickFit(model, hardware)?.level !== 'oom').filter((model) => `${model.name} ${model.architecture || ''} ${model.quantization || ''} ${(modelMeta[model.path]?.tags || []).join(' ')} ${modelMeta[model.path]?.note || ''}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
     if (sortBy === 'size-desc') return (b.size || 0) - (a.size || 0);
     if (sortBy === 'size-asc') return (a.size || 0) - (b.size || 0);
     if (sortBy === 'name') return a.name.localeCompare(b.name);
     return Number(b.favorite) - Number(a.favorite) || (b.lastUsed || 0) - (a.lastUsed || 0) || a.name.localeCompare(b.name);
-  }), [models, query, kindFilter, quantFilter, tagFilter, sortBy, modelMeta]);
+  }), [models, query, kindFilter, quantFilter, tagFilter, fitOnly, hardware, sortBy, modelMeta]);
   const filteredSizeBytes = useMemo(() => filtered.reduce((sum, item) => sum + (item.size || 0), 0), [filtered]);
   const familyGroups = useMemo(() => (viewMode === 'grouped' ? groupModelsByFamily(filtered) : []), [filtered, viewMode]);
   const renderModelCard = (model: Model) => {
     const k = kindKey(model.kind);
+    const fitBadge = evaluateModelQuickFit(model, hardware);
     return (
       <article key={model.path} className={`s-model-card kind-${k}`}>
         <div className={`s-model-avatar kind-${k}`} aria-hidden="true">
           <UiIcon name={kindIcon(model.kind)} size={18} />
         </div>
-        <div className="s-model-main"><h3>{model.favorite && <span className="s-model-star"><UiIcon name="star-filled" size={14} /></span>}{model.name}</h3><div className="s-model-tags"><span className={`s-tag kind-${k}`}>{kindLabel(model.kind)}</span>{model.architecture && <span className="s-tag">{model.architecture}</span>}{model.quantization && <span className={`s-tag ${quantTone(model.quantization)}`}>{model.quantization}</span>}<span className="s-tag">{formatSize(model.size)}</span>{model.shardCount && <span className={`s-tag ${model.missingShards?.length ? 'danger' : ''}`}>{model.missingShards?.length ? `分片缺失 (${model.foundShards}/${model.shardCount})` : `${model.shardCount} 分片`}</span>}{(modelMeta[model.path]?.tags || []).map((tag) => <span key={tag} className="s-tag">#{tag}</span>)}</div><small>{model.parameterCount ? `${model.parameterCount}B 参数` : '未知参数量'}{model.contextLength ? ` · 上下文 ${model.contextLength.toLocaleString()}` : ''}{model.estimatedMemoryMB ? ` · 预计内存 ${(model.estimatedMemoryMB / 1024).toFixed(1)} GB` : ''}{modelMeta[model.path]?.note ? ` · ${modelMeta[model.path]?.note}` : ''}</small></div><div className="s-model-actions" role="group" aria-label={`${model.name} 操作`}>
+        <div className="s-model-main"><h3>{model.favorite && <span className="s-model-star"><UiIcon name="star-filled" size={14} /></span>}{model.name}</h3><div className="s-model-tags"><span className={`s-tag kind-${k}`}>{kindLabel(model.kind)}</span>{fitBadge && <span className={`s-tag fit-${fitBadge.level}`}>{fitBadge.label}</span>}{model.architecture && <span className="s-tag">{model.architecture}</span>}{model.quantization && <span className={`s-tag ${quantTone(model.quantization)}`}>{model.quantization}</span>}<span className="s-tag">{formatSize(model.size)}</span>{model.shardCount && <span className={`s-tag ${model.missingShards?.length ? 'danger' : ''}`}>{model.missingShards?.length ? `分片缺失 (${model.foundShards}/${model.shardCount})` : `${model.shardCount} 分片`}</span>}{(modelMeta[model.path]?.tags || []).map((tag) => <span key={tag} className="s-tag">#{tag}</span>)}</div><small>{model.parameterCount ? `${model.parameterCount}B 参数` : '未知参数量'}{model.contextLength ? ` · 上下文 ${model.contextLength.toLocaleString()}` : ''}{model.estimatedMemoryMB ? ` · 预计内存 ${(model.estimatedMemoryMB / 1024).toFixed(1)} GB` : ''}{modelMeta[model.path]?.note ? ` · ${modelMeta[model.path]?.note}` : ''}</small></div><div className="s-model-actions" role="group" aria-label={`${model.name} 操作`}>
           <button type="button" className={`s-model-action s-model-favorite ${model.favorite ? 'is-favorite' : ''}`} title={model.favorite ? '取消收藏' : '收藏模型'} aria-label={`${model.favorite ? '取消收藏' : '收藏模型'} ${model.name}`} aria-pressed={Boolean(model.favorite)} onClick={() => onToggleFavorite(model)}><UiIcon name={model.favorite ? 'star-filled' : 'star'} size={16} /></button>
           <button type="button" className="s-model-action s-model-detail" onClick={() => void openDetail(model)}><UiIcon name="info" size={15} /><span>{t.models.detail}</span></button>
           <button type="button" className="s-model-action s-model-use" onClick={() => onUse(model)}><UiIcon name="play" size={13} /><span>{model.kind === 'mmproj' ? t.models.useMmproj : model.kind === 'draft' ? t.models.useDraft : model.kind === 'lora' ? t.models.useLora : t.models.useModel}</span></button>
@@ -169,6 +172,17 @@ export default function ModelsView({ models, engines = [], query, directories, l
             ))}
         </div>
         <div className="s-library-right">
+          {hardware && (
+            <button
+              type="button"
+              className={`s-kind-pill ${fitOnly ? 'active' : ''}`}
+              title="隐藏超出当前显存与内存承载能力的模型"
+              onClick={() => setFitOnly((v) => !v)}
+            >
+              <UiIcon name="cpu" size={12} />
+              <span>仅看适配</span>
+            </button>
+          )}
           <div className="s-library-summary">
             <span><UiIcon name="hard-drive" size={13} />总计 <strong>{formatSize(totalSizeBytes)}</strong></span>
             {filtered.length !== models.length && <small>当前 {filtered.length} 项 · {formatSize(filteredSizeBytes)}</small>}

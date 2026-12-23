@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeAutoTuneRecommendation, computeMemoryEstimate, evaluateHardwareFit } from './auto-tune';
+import { computeAutoTuneRecommendation, computeLayerPlan, computeMemoryEstimate, evaluateHardwareFit, evaluateModelQuickFit } from './auto-tune';
 import type { HardwareSnapshot, Model, Preset } from './types';
 
 const baseModel: Model = {
@@ -86,5 +86,23 @@ describe('auto-tune & VRAM fit', () => {
     const est = computeMemoryEstimate(baseModel, basePreset);
     const fit = evaluateHardwareFit(est, hw);
     expect(fit.level).toBe('oom');
+  });
+
+  it('computes GPU/RAM layer allocation plan and quick model fit badge', () => {
+    const hw12 = makeHardware(12288, 1024);
+    const est = computeMemoryEstimate(baseModel, basePreset);
+    const full = computeLayerPlan(baseModel, est, hw12, -1);
+    expect(full?.mode).toBe('full-gpu');
+    expect(full?.gpuLayers).toBe(32);
+    expect(full?.ramSpillMB).toBe(0);
+
+    const hybrid = computeLayerPlan(baseModel, est, hw12, 20);
+    expect(hybrid?.mode).toBe('hybrid');
+    expect(hybrid?.gpuLayers).toBe(20);
+    expect(hybrid?.cpuLayers).toBe(12);
+    expect(hybrid?.ramSpillMB).toBeGreaterThan(0);
+
+    expect(evaluateModelQuickFit(baseModel, hw12)?.level).toBe('optimal');
+    expect(evaluateModelQuickFit(baseModel, makeHardware(4096, 512))?.level).toBe('offload');
   });
 });

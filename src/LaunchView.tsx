@@ -5,7 +5,7 @@ import OfficialParameters from './OfficialParameters';
 import ModelPicker from './ModelPicker';
 import UiIcon from './UiIcon';
 import { useI18n } from './i18n-context';
-import { computeAutoTuneRecommendation, computeMemoryEstimate, evaluateHardwareFit } from './auto-tune';
+import { computeAutoTuneRecommendation, computeLayerPlan, computeMemoryEstimate, evaluateHardwareFit } from './auto-tune';
 import { findMatchingDflash, findMatchingMmproj } from './asset-matcher';
 import { inferSpeculativeType } from './command-model';
 import PresetBar from './components/PresetBar';
@@ -272,6 +272,8 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
   const memEst = computeMemoryEstimate(selectedModel, preset);
   const { weightMB, kvMB, totalMB: totalEstMB, exactKv } = memEst;
   const hwFit = evaluateHardwareFit(memEst, hardware);
+  const gpuLayersEnabled = preset.officialArgs['--gpu-layers']?.enabled !== false;
+  const layerPlan = computeLayerPlan(selectedModel, memEst, hardware, preset.gpuLayers, gpuLayersEnabled);
   const applyAutoTune = () => {
     if (!selectedModel) return;
     const result = computeAutoTuneRecommendation(selectedModel, preset, hardware);
@@ -303,7 +305,6 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
   }, [brokenPresetIds, preset.id, preset.engineId, preset.launchMode, engines]);
 
   const needsSetup = engines.length === 0 || directories.length === 0;
-  const gpuLayersEnabled = preset.officialArgs['--gpu-layers']?.enabled !== false;
   return <>
     {needsSetup && (
       <div className="s-onboarding" role="region" aria-label="快速上手引导">
@@ -593,7 +594,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
                 style={{
                   width: `${Math.min(
                     100,
-                    Math.round((weightMB / Math.max(1, hwFit.availVramMB > 0 ? Math.max(hwFit.availVramMB, totalEstMB) : totalEstMB)) * 100),
+                    Math.round(((layerPlan ? layerPlan.vramWeightMB : weightMB) / Math.max(1, hwFit.availVramMB > 0 ? Math.max(hwFit.availVramMB, totalEstMB) : totalEstMB)) * 100),
                   )}%`,
                 }}
               />
@@ -606,7 +607,35 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
                   )}%`,
                 }}
               />
+              {layerPlan && layerPlan.ramSpillMB > 0 && (
+                <div
+                  className="s-progress-fill spill"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round((layerPlan.ramSpillMB / Math.max(1, hwFit.availVramMB > 0 ? Math.max(hwFit.availVramMB, totalEstMB) : totalEstMB)) * 100),
+                    )}%`,
+                  }}
+                />
+              )}
             </div>
+            {layerPlan && (
+              <div className="s-layer-plan">
+                <span className={`s-layer-pill ${layerPlan.mode}`}>
+                  <UiIcon name="cpu" size={12} />
+                  {layerPlan.mode === 'full-gpu'
+                    ? `分层计划：${layerPlan.gpuLayers}/${layerPlan.totalLayers} 层全量 GPU 显存`
+                    : layerPlan.mode === 'hybrid'
+                      ? `分层计划：${layerPlan.gpuLayers} 层 GPU · ${layerPlan.cpuLayers} 层溢出至 RAM（${(layerPlan.ramSpillMB / 1024).toFixed(1)} GB）`
+                      : `分层计划：${layerPlan.totalLayers} 层纯 CPU / 系统内存运行`}
+                </span>
+                <span className="s-layer-legend">
+                  <i className="dot-gpu" />GPU 权重
+                  <i className="dot-kv" />KV Cache
+                  {layerPlan.ramSpillMB > 0 && <><i className="dot-ram" />RAM 溢出</>}
+                </span>
+              </div>
+            )}
             {tuneNote && <div className="s-tune-note"><UiIcon name="check" size={13} /><span>{tuneNote}</span></div>}
           </div>
         )}

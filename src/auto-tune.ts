@@ -284,3 +284,77 @@ export function computeAutoTuneRecommendation(
     reasons,
   };
 }
+
+export type LayerPlan = {
+  totalLayers: number;
+  gpuLayers: number;
+  cpuLayers: number;
+  vramWeightMB: number;
+  ramSpillMB: number;
+  mode: 'full-gpu' | 'hybrid' | 'cpu-only';
+};
+
+export function computeLayerPlan(
+  model: Model | undefined,
+  estimate: MemoryEstimate,
+  hardware: HardwareSnapshot | null,
+  currentGpuLayers: number,
+  gpuLayersEnabled = true,
+): LayerPlan | null {
+  if (!model || estimate.weightMB <= 0) return null;
+  const totalLayers =
+    model.blockCount && model.blockCount > 0
+      ? model.blockCount
+      : model.parameterCount && model.parameterCount >= 60
+        ? 80
+        : model.parameterCount && model.parameterCount >= 25
+          ? 64
+          : model.parameterCount && model.parameterCount >= 12
+            ? 40
+            : 32;
+
+  const hasGpu = Boolean(hardware?.gpus?.some((g) => (g.memTotalMB || 0) > 0));
+  if (!hasGpu || !gpuLayersEnabled || currentGpuLayers === 0) {
+    return {
+      totalLayers,
+      gpuLayers: 0,
+      cpuLayers: totalLayers,
+      vramWeightMB: 0,
+      ramSpillMB: estimate.weightMB,
+      mode: 'cpu-only',
+    };
+  }
+
+  const gpuLayers = currentGpuLayers < 0 ? totalLayers : Math.min(totalLayers, Math.max(0, Math.round(currentGpuLayers)));
+  const cpuLayers = Math.max(0, totalLayers - gpuLayers);
+  const ratio = totalLayers > 0 ? gpuLayers / totalLayers : 1;
+  const vramWeightMB = Math.round(estimate.weightMB * ratio);
+  const ramSpillMB = Math.max(0, estimate.weightMB - vramWeightMB);
+  return {
+    totalLayers,
+    gpuLayers,
+    cpuLayers,
+    vramWeightMB,
+    ramSpillMB,
+    mode: cpuLayers === 0 ? 'full-gpu' : gpuLayers === 0 ? 'cpu-only' : 'hybrid',
+  };
+}
+
+export type QuickFitBadge = { level: 'optimal' | 'offload' | 'oom'; label: string } | null;
+
+export function evaluateModelQuickFit(model: Model, hardware: HardwareSnapshot | null | undefined): QuickFitBadge {
+  if (!hardware || (model.kind && model.kind !== 'model') || !model.size) return null;
+  const weightMB = Math.ceil(model.size / 1048576);
+  const neededMB = weightMB + 900; // weight + modest 4K-8K KV + runtime overhead
+  const totalVramMB = (hardware.gpus || []).reduce((sum, g) => sum + Math.max(0, g.memTotalMB || 0), 0);
+  const totalRamMB = Math.max(0, hardware.memory?.totalMB || 0);
+  if (totalVramMB > 0) {
+    if (neededMB <= totalVramMB * 0.92) return { level: 'optimal', label: '全 GPU' };
+    if (neededMB <= totalVramMB + totalRamMB * 0.65) return { level: 'offload', label: '混合卸载' };
+    return { level: 'oom', label: '显存偏紧' };
+  }
+  if (totalRamMB > 0) {
+    return neededMB <= totalRamMB * 0.72 ? { level: 'offload', label: 'CPU 可运行' } : { level: 'oom', label: '内存偏紧' };
+  }
+  return null;
+}

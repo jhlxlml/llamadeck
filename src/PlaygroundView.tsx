@@ -155,6 +155,7 @@ export default function PlaygroundView({
   const [customPrompts, setCustomPrompts] = useState<CustomPrompt[]>(() => loadCustomPrompts());
   const [promptLibOpen, setPromptLibOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [thinkingMode, setThinkingMode] = useState<'auto' | 'on' | 'off'>('auto');
   const [jsonMode, setJsonMode] = useState(false);
   const [jsonSchemaText, setJsonSchemaText] = useState(defaultJsonSchema);
   const [toolsMode, setToolsMode] = useState(false);
@@ -434,6 +435,7 @@ export default function PlaygroundView({
           maxTokens: maxTokens > 0 ? maxTokens : undefined,
           responseFormat,
           tools,
+          ...(thinkingMode !== 'auto' ? { enableThinking: thinkingMode === 'on' } : {}),
         });
       } catch (error) {
         activeIdRef.current = '';
@@ -748,6 +750,28 @@ export default function PlaygroundView({
             }}
           />
         </label>
+        {viewMode === 'chat' && (
+          <div className="s-mode-switch" role="tablist" aria-label="思考模式" title="控制 Qwen3 / DeepSeek 等推理模型的思考开关">
+            {(
+              [
+                ['auto', '默认'],
+                ['on', '思考'],
+                ['off', '直答'],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                role="tab"
+                aria-selected={thinkingMode === mode}
+                className={thinkingMode === mode ? 'active' : ''}
+                onClick={() => setThinkingMode(mode)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {viewMode === 'arena' ? (
@@ -907,15 +931,21 @@ export default function PlaygroundView({
       <div className="s-chat-messages" ref={listRef}>
         {!messages.length && (
           <div className="s-chat-empty">
-            <p>输入提示词或直接 Ctrl+V 粘贴图片（需绑定 mmproj）测试本机模型效果与速度。</p>
-            <div className="s-template-bar">
+            <div className="s-welcome-hero">
+              <div className="s-chat-offline-icon"><UiIcon name="sparkles" size={22} /></div>
+              <strong>{modelName}</strong>
+              <p>输入提示词、拖拽或 Ctrl+V 粘贴图片测试本机推理速度与质量</p>
+            </div>
+            <div className="s-welcome-grid">
               {[
-                '用三句话介绍 llama.cpp 的核心优势。',
-                '写一个 TypeScript 防抖函数并给出简单用法。',
-                '解释什么是 GGUF 量化中的 Q4_K_M。',
-              ].map((sample) => (
-                <button key={sample} type="button" className="s-template-chip" onClick={() => setInput(sample)}>
-                  {sample}
+                { icon: 'terminal' as const, title: '代码生成', prompt: '写一个 TypeScript 防抖函数，附带取消与立即执行选项及简明用法。' },
+                { icon: 'cpu' as const, title: '原理解析', prompt: '用三句话对比 GGUF 量化中的 Q4_K_M 与 Q8_0，并给出显存选型建议。' },
+                { icon: 'zap' as const, title: '加速推理', prompt: '简述 llama.cpp 中 DFlash 推测解码与 Flash Attention 如何协同提升吞吐。' },
+                { icon: 'message' as const, title: '中英润色', prompt: '请将以下中文润色为地道、简洁的英文技术文档风格：本应用支持全离线本地大模型运行与显存智能分层。' },
+              ].map((card) => (
+                <button key={card.title} type="button" className="s-welcome-card" onClick={() => setInput(card.prompt)}>
+                  <span className="s-welcome-card-head"><UiIcon name={card.icon} size={14} /><strong>{card.title}</strong></span>
+                  <small>{card.prompt}</small>
                 </button>
               ))}
             </div>
