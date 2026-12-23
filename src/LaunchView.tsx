@@ -908,7 +908,6 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
             </button>
           </div>,
         )}
-        <EndpointSummaryCard preset={preset} selectedModel={selectedModel} state={state} />
         {(onStart || onStop || preflight) && (() => {
           const isRunning = state.status === 'ready' || state.status === 'starting' || Boolean(state.pid);
           return (
@@ -944,6 +943,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
             </div>
           );
         })()}
+        <EndpointSummaryCard preset={preset} selectedModel={selectedModel} state={state} />
       </section>
     </div>
     <div className="s-lower-tabs" role="tablist" aria-label="下方工作区视图">
