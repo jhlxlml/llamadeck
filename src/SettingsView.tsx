@@ -16,6 +16,7 @@ const colors: { id: ThemeColor; label: string; color: string; soft: string }[] =
 type SettingsViewProps = {
   settings: Settings;
   engines: Engine[];
+  activeEngineId?: string;
   presets: Preset[];
   theme: 'light' | 'dark';
   themeColor: ThemeColor;
@@ -30,6 +31,7 @@ type SettingsViewProps = {
   onChangeAutoStart: (presetId: string) => void;
   onAddEngine: () => void;
   onRegisterEngine?: (engine: Engine) => void;
+  onSelectEngine?: (engineId: string) => void;
   onRemoveEngine: (engine: Engine) => void;
   onAddModels: () => void;
   onRemoveModels: (directory: string) => void;
@@ -70,6 +72,7 @@ function SettingToggleRow({
 export default function SettingsView({
   settings,
   engines,
+  activeEngineId,
   presets,
   theme,
   themeColor,
@@ -84,6 +87,7 @@ export default function SettingsView({
   onChangeAutoStart,
   onAddEngine,
   onRegisterEngine,
+  onSelectEngine,
   onRemoveEngine,
   onAddModels,
   onRemoveModels,
@@ -388,16 +392,31 @@ export default function SettingsView({
               )}
               {releaseError && <small className="s-command-error">{releaseError}</small>}
               <div className="s-directory-list">
-                {engines.map((engine) => (
-                  <div className="s-row" key={engine.id}>
-                    <span>
-                      <b>{engine.name} · {(engine.kind || 'unknown').toUpperCase()}{!engine.valid && ' · Invalid'}</b>
-                      <small title={engine.executablePath || engine.path}>{engine.executablePath || engine.path}</small>
-                      <small title={engine.version || engine.message}>{engine.version || engine.message}</small>
-                    </span>
-                    <button type="button" onClick={() => onRemoveEngine(engine)}>{t.common.remove}</button>
-                  </div>
-                ))}
+                {engines.map((engine) => {
+                  const isActive = Boolean(activeEngineId && engine.id === activeEngineId);
+                  return (
+                    <div className={`s-row ${isActive ? 'is-active-engine' : ''}`} key={engine.id}>
+                      <span>
+                        <b>
+                          {engine.name} · {(engine.kind || 'unknown').toUpperCase()}
+                          {!engine.valid && ' · Invalid'}
+                          {isActive && <span className="s-engine-active-badge">当前使用</span>}
+                        </b>
+                        <small title={engine.executablePath || engine.path}>{engine.executablePath || engine.path}</small>
+                        <small title={engine.version || engine.message}>{engine.version || engine.message}</small>
+                      </span>
+                      <div className="s-settings-buttons">
+                        {onSelectEngine && engine.valid && !isActive && (
+                          <button type="button" className="primary" onClick={() => onSelectEngine(engine.id)}>
+                            <UiIcon name="check" size={14} />
+                            设为当前
+                          </button>
+                        )}
+                        <button type="button" onClick={() => onRemoveEngine(engine)}>{t.common.remove}</button>
+                      </div>
+                    </div>
+                  );
+                })}
                 {!engines.length && <p className="s-directory-empty">{t.settings.noEngine}</p>}
               </div>
             </section>

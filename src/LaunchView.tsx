@@ -190,7 +190,7 @@ export function PreflightSummary({ checks, loading, inline = false }: { checks: 
   );
 }
 
-export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, preflight, preflightLoading, onStart, onStop, onOpenWebUI, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onSaveAndRestart, onClearEngine, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; preflight?: PreflightCheck[]; preflightLoading?: boolean; onStart?: () => void; onStop?: () => void; onOpenWebUI?: () => void; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onSaveAndRestart?: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
+export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, preflight, preflightLoading, onStart, onStop, onOpenWebUI, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onSaveAndRestart, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; preflight?: PreflightCheck[]; preflightLoading?: boolean; onStart?: () => void; onStop?: () => void; onOpenWebUI?: () => void; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onSaveAndRestart?: () => void; onClearEngine?: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
   const { t } = useI18n();
   const [lowerTab, setLowerTab] = useState<'params' | 'command' | 'both'>('both');
   const [cmdModalOpen, setCmdModalOpen] = useState(false);
@@ -301,7 +301,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
   const currentBrokenReason = useMemo(() => {
     if (!brokenPresetIds.has(preset.id)) return '';
     const engineValid = !preset.engineId || engines.some((e) => e.valid && e.id === preset.engineId);
-    if (!engineValid) return '当前预设关联的引擎已失效或被移除，请重新选择引擎。';
+    if (!engineValid) return '当前预设关联的引擎已失效或被移除，请前往「设置 → 引擎与目录」重新选用引擎。';
     if (preset.launchMode === 'router') return '当前预设关联的路由模型目录已失效，请重新选择或添加模型目录。';
     return '当前预设关联的模型文件已移动或删除，请重新选择主模型。';
   }, [brokenPresetIds, preset.id, preset.engineId, preset.launchMode, engines]);
@@ -389,24 +389,6 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
             </div>
           </div>
         </div>
-        {field(
-          t.launch.engine,
-          <div className="s-inline">
-            <select value={preset.engineId} onChange={(event) => onChange({ ...preset, engineId: event.target.value })}>
-              <option value="">{t.launch.selectEngine}</option>
-              {engines.map((engine) => (
-                <option key={engine.id} value={engine.id}>
-                  {engine.name} · {(engine.kind || 'unknown').toUpperCase()}{!engine.valid ? ' · Invalid' : ''}
-                </option>
-              ))}
-            </select>
-            {preset.engineId && (
-              <button type="button" className="s-icon-btn s-engine-clear" title={t.common.clear} aria-label={t.common.clear} onClick={onClearEngine}>
-                <UiIcon name="close" size={15} />
-              </button>
-            )}
-          </div>,
-        )}
         {preset.launchMode === 'router' ? (
           <div className="s-router-fields">
             {field(

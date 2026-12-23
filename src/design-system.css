@@ -1993,6 +1993,8 @@
 .s-slot-tag.busy { color: var(--accent); }
 .simple-app .s-model-quicklaunch { padding: 0 9px; border-color: color-mix(in srgb, var(--accent) 36%, var(--line)); color: var(--accent); background: var(--accent-soft); }
 .simple-app .s-model-quicklaunch:hover { background: var(--accent); color: #fff; }
+.s-row.is-active-engine { border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); background: var(--accent-soft); }
+.s-engine-active-badge { display: inline-flex; align-items: center; margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--success-soft); color: var(--success-ink); border: 1px solid color-mix(in srgb, var(--success) 32%, var(--line)); vertical-align: middle; }
 
 @media (max-width: 1040px) {
   .s-monitor-hero, .s-spark-grid, .s-monitor-bottom, .s-gpu-grid { grid-template-columns: minmax(0, 1fr); }

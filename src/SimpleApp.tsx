@@ -806,6 +806,7 @@ export default function SimpleApp() {
             <SettingsView
               settings={settings}
               engines={engines}
+              activeEngineId={preset.engineId}
               presets={presets}
               theme={theme}
               themeColor={themeColor}
@@ -818,6 +819,17 @@ export default function SimpleApp() {
               onChangeGpuTempAlert={(tempC) => void saveSettings({ ...settings, gpuTempAlertC: tempC })}
               onChangeAutoStart={changeAutoStart}
               onAddEngine={addEngine}
+              onSelectEngine={async (engineId) => {
+                const target = engines.find((e) => e.id === engineId);
+                if (!target) return;
+                const nextPreset = normalizePreset({ ...preset, engineId });
+                setPreset(nextPreset);
+                if (presets.some((p) => p.id === nextPreset.id)) {
+                  await window.llama.savePreset(nextPreset);
+                  setPresets((items) => items.map((p) => (p.id === nextPreset.id ? nextPreset : p)));
+                }
+                setNotice(`已切换当前引擎：${target.name}`);
+              }}
               onRegisterEngine={async (engine) => {
                 if (!engine.valid) { setNotice(engine.message); return; }
                 await saveSettings({ ...settings, engines: [...engines.filter((item) => item.path !== engine.path), engine] });
