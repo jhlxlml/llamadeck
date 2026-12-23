@@ -386,8 +386,17 @@
 .s-preflight.has-problems .s-preflight-summary { border-color: color-mix(in srgb, var(--warning) 40%, var(--line)); background: var(--warning-soft); color: var(--warning-ink); }
 .s-preflight details[open] .s-preflight-summary svg:last-child { transform: rotate(180deg); }
 .s-preflight details { position: relative; }
-.s-preflight summary { cursor: pointer; list-style: none; text-decoration: underline; text-underline-offset: 2px; }
+.s-preflight summary { cursor: pointer; list-style: none; text-decoration: none; }
 .s-preflight summary::-webkit-details-marker { display: none; }
+.s-preflight-left { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.s-preflight.inline { width: 100%; }
+.s-preflight.inline .s-preflight-summary { width: 100%; justify-content: space-between; min-height: 32px; height: auto; padding: 6px 10px; border-radius: 8px; font-size: 12px; }
+.s-preflight.inline.ok .s-preflight-summary { justify-content: flex-start; padding: 4px 2px; border: 0; background: transparent; }
+.s-preflight.inline .s-preflight-details { position: static; width: 100%; max-height: 200px; margin-top: 8px; box-shadow: none; padding: 8px; border-radius: 9px; }
+.s-launch-footer { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.s-launch-cta-row { display: flex; align-items: center; gap: 8px; }
+.simple-app .s-launch-cta { flex: 1; min-height: 40px; height: 40px; font-size: 13.5px; font-weight: 650; border-radius: 9px; }
+.simple-app .s-launch-webui { min-height: 40px; height: 40px; padding: 0 14px; border-radius: 9px; }
 .s-preflight-details {
   position: absolute;
   right: 0;

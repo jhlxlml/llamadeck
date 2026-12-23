@@ -151,12 +151,12 @@ function NumericInput({
   );
 }
 
-export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]; loading?: boolean }) {
+export function PreflightSummary({ checks, loading, inline = false }: { checks: PreflightCheck[]; loading?: boolean; inline?: boolean }) {
   const { t } = useI18n();
   const problems = checks.filter((check) => !check.ok);
   if (!loading && problems.length === 0) {
     return (
-      <div className="s-preflight ok">
+      <div className={`s-preflight ok ${inline ? 'inline' : ''}`}>
         <div className="s-preflight-summary">
           <UiIcon name="check" size={14} />
           <span>{t.launch.preflightOk}</span>
@@ -165,11 +165,13 @@ export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]
     );
   }
   return (
-    <div className={`s-preflight ${problems.length ? 'has-problems' : 'ok'}`}>
+    <div className={`s-preflight ${problems.length ? 'has-problems' : 'ok'} ${inline ? 'inline' : ''}`}>
       <details>
         <summary className="s-preflight-summary">
-          <UiIcon name={loading ? 'refresh' : 'alert'} size={14} />
-          <span>{loading ? t.common.checking : `${problems.length} 项待处理`}</span>
+          <span className="s-preflight-left">
+            <UiIcon name={loading ? 'refresh' : 'alert'} size={14} />
+            <span>{loading ? t.common.checking : `${problems.length} 项待处理`}</span>
+          </span>
           {problems.length > 0 && <UiIcon name="chevron" size={13} />}
         </summary>
         {problems.length > 0 && (
@@ -188,7 +190,7 @@ export function PreflightSummary({ checks, loading }: { checks: PreflightCheck[]
   );
 }
 
-export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onSaveAndRestart, onClearEngine, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onSaveAndRestart?: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
+export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, preflight, preflightLoading, onStart, onStop, onOpenWebUI, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onSaveAndRestart, onClearEngine, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; preflight?: PreflightCheck[]; preflightLoading?: boolean; onStart?: () => void; onStop?: () => void; onOpenWebUI?: () => void; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onSaveAndRestart?: () => void; onClearEngine: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
   const { t } = useI18n();
   const [lowerTab, setLowerTab] = useState<'params' | 'command' | 'both'>('both');
   const [cmdModalOpen, setCmdModalOpen] = useState(false);
@@ -907,6 +909,41 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
           </div>,
         )}
         <EndpointSummaryCard preset={preset} selectedModel={selectedModel} state={state} />
+        {(onStart || onStop || preflight) && (() => {
+          const isRunning = state.status === 'ready' || state.status === 'starting' || Boolean(state.pid);
+          return (
+            <div className="s-launch-footer">
+              {!isRunning && preflight && <PreflightSummary checks={preflight} loading={preflightLoading} inline />}
+              {(onStart || onStop) && (
+                <div className="s-launch-cta-row">
+                  <button
+                    type="button"
+                    className={`s-launch-cta ${isRunning ? 'danger' : 'primary'}`}
+                    disabled={state.phase === 'stopping'}
+                    onClick={() => (isRunning ? onStop?.() : onStart?.())}
+                  >
+                    <UiIcon name={isRunning ? 'stop' : 'play'} size={15} />
+                    <span>
+                      {state.phase === 'stopping'
+                        ? t.common.stopping
+                        : state.status === 'starting'
+                          ? t.common.cancelStart
+                          : isRunning
+                            ? t.common.stop
+                            : t.common.start}
+                    </span>
+                  </button>
+                  {state.status === 'ready' && onOpenWebUI && (
+                    <button type="button" className="s-launch-webui" title={t.common.openWebUI} onClick={onOpenWebUI}>
+                      <UiIcon name="external" size={15} />
+                      <span>WebUI</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </section>
     </div>
     <div className="s-lower-tabs" role="tablist" aria-label="下方工作区视图">
