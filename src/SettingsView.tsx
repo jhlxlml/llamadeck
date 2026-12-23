@@ -5,12 +5,12 @@ import { useI18n } from './i18n-context';
 
 type SettingsTab = 'general' | 'paths' | 'diagnostics' | 'data' | 'about';
 
-const colors: { id: ThemeColor; label: string; color: string; soft: string }[] = [
-  { id: 'violet', label: '紫罗兰', color: '#6366f1', soft: '#eef2ff' },
-  { id: 'blue', label: '海湾蓝', color: '#2563eb', soft: '#eff6ff' },
-  { id: 'teal', label: '青绿色', color: '#0d9488', soft: '#f0fdfa' },
-  { id: 'rose', label: '玫瑰红', color: '#e11d48', soft: '#fff1f2' },
-  { id: 'amber', label: '琥珀金', color: '#d97706', soft: '#fffbeb' },
+const colors: { id: ThemeColor; label: string; desc: string; lightBg: string; darkBg: string; accent: string; darkAccent: string }[] = [
+  { id: 'teal', label: '青岚', desc: '矿石青灰', lightBg: '#eef2f0', darkBg: '#0f1514', accent: '#0f766e', darkAccent: '#0d9488' },
+  { id: 'blue', label: '晴空', desc: '北欧冷蓝', lightBg: '#edf1f7', darkBg: '#0e131c', accent: '#2e5aac', darkAccent: '#3b71ca' },
+  { id: 'amber', label: '暖砂', desc: '暖纸陶土', lightBg: '#f1ede6', darkBg: '#171310', accent: '#b85d19', darkAccent: '#cf7222' },
+  { id: 'violet', label: '暮紫', desc: '低饱和鸢尾', lightBg: '#f0eef6', darkBg: '#11101a', accent: '#5b50b8', darkAccent: '#7366d8' },
+  { id: 'rose', label: '绯樱', desc: '雾感酒红', lightBg: '#f2ebee', darkBg: '#181013', accent: '#b5385a', darkAccent: '#cc476b' },
 ];
 
 type SettingsViewProps = {
@@ -251,24 +251,34 @@ export default function SettingsView({
                   aria-pressed={theme === 'dark'}
                   title={t.settings.darkMode}
                 >
-                  <UiIcon name={theme === 'light' ? 'moon' : 'sun'} size={15} />
-                  <b>{theme === 'light' ? t.settings.lightMode : t.settings.darkMode}</b>
-                  {theme === 'dark' && <UiIcon name="check" size={14} />}
+                  <UiIcon name={theme === 'light' ? 'sun' : 'moon'} size={15} />
+                  <span>
+                    <b>{theme === 'light' ? t.settings.lightMode : t.settings.darkMode}</b>
+                    <small>{theme === 'light' ? '切换深色' : '切换浅色'}</small>
+                  </span>
                 </button>
-                {colors.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`s-theme-option ${themeColor === item.id ? 'active' : ''}`}
-                    style={{ '--theme-accent': item.color, '--theme-soft': item.soft } as React.CSSProperties}
-                    onClick={() => onThemeColor(item.id)}
-                    aria-pressed={themeColor === item.id}
-                  >
-                    <span className="s-theme-swatch" />
-                    <b>{item.label}</b>
-                    {themeColor === item.id && <UiIcon name="check" size={14} />}
-                  </button>
-                ))}
+                {colors.map((item) => {
+                  const previewBg = theme === 'dark' ? item.darkBg : item.lightBg;
+                  const previewAccent = theme === 'dark' ? item.darkAccent : item.accent;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`s-theme-option ${themeColor === item.id ? 'active' : ''}`}
+                      onClick={() => onThemeColor(item.id)}
+                      aria-pressed={themeColor === item.id}
+                    >
+                      <span className="s-theme-preview" style={{ background: previewBg }}>
+                        <i style={{ background: previewAccent }} />
+                      </span>
+                      <span className="s-theme-meta">
+                        <b>{item.label}</b>
+                        <small>{item.desc}</small>
+                      </span>
+                      {themeColor === item.id && <UiIcon name="check" size={14} />}
+                    </button>
+                  );
+                })}
               </div>
               <div className="s-setting-list">
                 <div className="s-setting-row">
