@@ -392,8 +392,8 @@
 .s-preflight.inline { width: 100%; }
 .s-preflight.inline .s-preflight-summary { width: 100%; justify-content: space-between; min-height: 32px; height: auto; padding: 6px 10px; border-radius: 8px; font-size: 12px; }
 .s-preflight.inline.ok .s-preflight-summary { justify-content: flex-start; padding: 4px 2px; border: 0; background: transparent; }
-.s-preflight.inline .s-preflight-details { position: static; width: 100%; max-height: 200px; margin-top: 8px; box-shadow: none; padding: 8px; border-radius: 9px; }
-.s-launch-footer { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.s-preflight.inline .s-preflight-details { position: absolute; left: 0; right: 0; top: auto; bottom: calc(100% + 8px); width: 100%; max-height: 240px; padding: 10px; border-radius: 10px; box-shadow: var(--shadow-lg); z-index: 35; }
+.s-launch-footer { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .s-launch-cta-row { display: flex; align-items: center; gap: 8px; }
 .simple-app .s-launch-cta { flex: 1; min-height: 40px; height: 40px; font-size: 13.5px; font-weight: 650; border-radius: 9px; }
 .simple-app .s-launch-webui { min-height: 40px; height: 40px; padding: 0 14px; border-radius: 9px; }
@@ -515,7 +515,6 @@
   white-space: nowrap;
 }
 .s-endpoint-summary {
-  margin-top: auto;
   padding: 12px 14px;
   border-radius: 10px;
   border: 1px solid var(--line);
