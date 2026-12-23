@@ -7,7 +7,8 @@ const text = (value, fallback = '') => typeof value === 'string' ? value : fallb
 function normalizeSettings(value) {
   const source = object(value, '设置');
   return {
-    schemaVersion: 1, language: source.language === 'en' ? 'en' : 'zh-CN', themeColor: ['violet', 'blue', 'teal', 'rose', 'amber'].includes(source.themeColor) ? source.themeColor : 'violet',
+    schemaVersion: 1, language: source.language === 'en' ? 'en' : 'zh-CN', themeColor: ['violet', 'blue', 'teal', 'rose', 'amber'].includes(source.themeColor) ? source.themeColor : 'teal',
+    activeEngineId: text(source.activeEngineId),
     minimizeToTray: source.minimizeToTray === true,
     autoRestartOnCrash: source.autoRestartOnCrash === true,
     desktopNotifications: source.desktopNotifications !== false,
@@ -31,10 +32,10 @@ function normalizePreset(value) {
   const result = {
     id: source.id,
     name: text(source.name, '未命名配置'),
+    ...(source.pinned === true ? { pinned: true } : {}),
     launchMode: source.launchMode === 'router' ? 'router' : 'single',
     modelsDir: text(source.modelsDir),
     modelsMax: Number.isInteger(Number(source.modelsMax)) && Number(source.modelsMax) > 0 ? Number(source.modelsMax) : 2,
-    engineId: text(source.engineId),
     modelPath: text(source.modelPath),
     draftModelPath: text(source.draftModelPath),
     speculativeType: text(source.speculativeType, 'none'),

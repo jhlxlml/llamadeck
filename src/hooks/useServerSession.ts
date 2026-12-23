@@ -7,11 +7,13 @@ import type { Engine, InstancePoolSnapshot, PreflightCheck, Preset, ServerState 
 export function useServerSession({
   preset,
   engines,
+  activeEngineId,
   normalizePreset,
   onNotice,
 }: {
   preset: Preset;
   engines: Engine[];
+  activeEngineId?: string;
   normalizePreset: (value: Preset) => Preset;
   onNotice: (message: string) => void;
 }) {
@@ -49,7 +51,7 @@ export function useServerSession({
     setPreflightLoading(true);
     const timer = window.setTimeout(async () => {
       try {
-        const engine = engines.find((item) => item.id === preset.engineId);
+        const engine = engines.find((item) => item.id === activeEngineId) || engines.find((item) => item.valid);
         const checks = await window.llama.validateServer({ preset, engine });
         if (active) setPreflight(checks);
       } catch {
@@ -64,13 +66,13 @@ export function useServerSession({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [preflightKey, engines, state.status]);
+  }, [preflightKey, engines, activeEngineId, state.status]);
 
   const startPreset = async (target: Preset) => {
     if (startLock.current) return;
     startLock.current = true;
     try {
-      const engine = engines.find((item) => item.id === target.engineId);
+      const engine = engines.find((item) => item.id === activeEngineId) || engines.find((item) => item.valid);
       onNotice('');
       const next = await window.llama.startServer({ engine, preset: normalizePreset(target) });
       setState(next);

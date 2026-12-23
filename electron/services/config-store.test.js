@@ -23,6 +23,12 @@ describe('portable config safety', () => {
     expect(fs.readFileSync(path.join(dir, 'settings.json.backup'), 'utf8')).toBe(backup);
   });
   it('writes empty preset lists, not stale records', () => { const { store } = fixture(); store.write('presets.json', [{ id: 'p' }]); store.write('presets.json', []); expect(store.read('presets.json', [])).toEqual([]); });
+  it('omits engineId from saved presets and keeps activeEngineId in settings', () => {
+    const { store } = fixture();
+    const saved = store.write('presets.json', [{ id: 'p1', name: 'Model A', engineId: 'eng-123' }]);
+    expect('engineId' in saved[0]).toBe(false);
+    expect(store.write('settings.json', { activeEngineId: 'eng-123' }).activeEngineId).toBe('eng-123');
+  });
   it('uses the outer portable EXE directory instead of its extraction directory', () => {
     const result = portableRoot({ packaged: true, executable: path.join(os.tmpdir(), 'extract', 'app.exe'), env: { PORTABLE_EXECUTABLE_DIR: 'D:\\Portable' } });
     expect(result).toBe(path.join('D:\\Portable', 'LlamaDeck-data'));

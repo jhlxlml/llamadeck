@@ -190,7 +190,7 @@ export function PreflightSummary({ checks, loading, inline = false }: { checks: 
   );
 }
 
-export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, hardware: externalHardware, preflight, preflightLoading, onStart, onStop, onOpenWebUI, onOpenEngineSettings, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onSaveAndRestart, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; hardware?: HardwareSnapshot | null; preflight?: PreflightCheck[]; preflightLoading?: boolean; onStart?: () => void; onStop?: () => void; onOpenWebUI?: () => void; onOpenEngineSettings?: () => void; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onSaveAndRestart?: () => void; onClearEngine?: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
+export default function LaunchView({ preset, presets, dirty, engines, activeEngineId, directories, primaryModels, draftModels, assets, state, hardware: externalHardware, preflight, preflightLoading, onStart, onStop, onOpenWebUI, onOpenEngineSettings, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onSaveAndRestart, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; activeEngineId?: string; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; hardware?: HardwareSnapshot | null; preflight?: PreflightCheck[]; preflightLoading?: boolean; onStart?: () => void; onStop?: () => void; onOpenWebUI?: () => void; onOpenEngineSettings?: () => void; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onSaveAndRestart?: () => void; onClearEngine?: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
   const { t } = useI18n();
   const [lowerTab, setLowerTab] = useState<'params' | 'command' | 'both'>('both');
   const [cmdModalOpen, setCmdModalOpen] = useState(false);
@@ -203,7 +203,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
       {child}
     </label>
   );
-  const selectedEngine = engines.find((engine) => engine.id === preset.engineId);
+  const selectedEngine = engines.find((engine) => engine.id === (activeEngineId || preset.engineId)) || engines.find((engine) => engine.valid);
   const [showApiKey, setShowApiKey] = useState(false);
   const [devices, setDevices] = useState<{ id: string; label: string }[]>([]);
   const [devicesLoading, setDevicesLoading] = useState(false);
@@ -235,7 +235,7 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
   useEffect(() => {
     setDevices([]);
     setDevicesError('');
-  }, [preset.engineId]);
+  }, [selectedEngine?.id]);
 
   const detectDevices = async () => {
     if (!selectedEngine || typeof window.llama?.engineDevices !== 'function') return;
@@ -285,28 +285,24 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
     setTuneNote(result.summary);
   };
   const brokenPresetIds = useMemo(() => {
-    const engineIds = new Set(engines.filter((e) => e.valid).map((e) => e.id));
     const modelPaths = new Set(primaryModels.map((m) => m.path.replace(/[\\/]+/g, '/').toLowerCase()));
     const dirPaths = new Set(directories.map((d) => d.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()));
     const broken = new Set<string>();
     for (const item of presets) {
-      const missingEngine = Boolean(item.engineId && !engineIds.has(item.engineId));
       const isRouter = item.launchMode === 'router';
       const missingTarget = isRouter
         ? Boolean(item.modelsDir && !dirPaths.has(item.modelsDir.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()))
         : Boolean(item.modelPath && modelPaths.size > 0 && !modelPaths.has(item.modelPath.replace(/[\\/]+/g, '/').toLowerCase()));
-      if (missingEngine || missingTarget) broken.add(item.id);
+      if (missingTarget) broken.add(item.id);
     }
     return broken;
-  }, [presets, engines, primaryModels, directories]);
+  }, [presets, primaryModels, directories]);
 
   const currentBrokenReason = useMemo(() => {
     if (!brokenPresetIds.has(preset.id)) return '';
-    const engineValid = !preset.engineId || engines.some((e) => e.valid && e.id === preset.engineId);
-    if (!engineValid) return '当前预设关联的引擎已失效或被移除，请前往「设置 → 引擎与目录」重新选用引擎。';
     if (preset.launchMode === 'router') return '当前预设关联的路由模型目录已失效，请重新选择或添加模型目录。';
     return '当前预设关联的模型文件已移动或删除，请重新选择主模型。';
-  }, [brokenPresetIds, preset.id, preset.engineId, preset.launchMode, engines]);
+  }, [brokenPresetIds, preset.id, preset.launchMode]);
 
   const needsSetup = engines.length === 0 || directories.length === 0;
   return <>
@@ -941,8 +937,8 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
         <button type="button" role="tab" aria-selected={lowerTab === 'command'} className={lowerTab === 'command' ? 'active' : ''} onClick={() => setLowerTab('command')}>{t.command.title}</button>
       </div>
     </div>
-    {(lowerTab === 'both' || lowerTab === 'params') && <OfficialParameters engine={engines.find((engine) => engine.id === preset.engineId)} preset={preset} onChange={onChange} />}
-    {(lowerTab === 'both' || lowerTab === 'command') && <CommandSummary key={preset.id} preset={preset} executable={engines.find((engine) => engine.id === preset.engineId)?.executablePath || 'llama-server.exe'} onApply={onChange} />}
+    {(lowerTab === 'both' || lowerTab === 'params') && <OfficialParameters engine={selectedEngine} preset={preset} onChange={onChange} />}
+    {(lowerTab === 'both' || lowerTab === 'command') && <CommandSummary key={preset.id} preset={preset} executable={selectedEngine?.executablePath || 'llama-server.exe'} onApply={onChange} />}
     <ImportCommandModal
       open={cmdModalOpen}
       basePreset={preset}

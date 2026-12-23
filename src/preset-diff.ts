@@ -21,7 +21,6 @@ export function diffPresetFields(saved: Preset | undefined, current: Preset): st
   const changes: string[] = [];
   if ((saved.name || '') !== (current.name || '')) changes.push('配置名称');
   if ((saved.launchMode || 'single') !== (current.launchMode || 'single')) changes.push('运行模式');
-  if ((saved.engineId || '') !== (current.engineId || '')) changes.push('引擎');
   if ((saved.launchMode || 'single') === 'router' || (current.launchMode || 'single') === 'router') {
     if ((saved.modelsDir || '') !== (current.modelsDir || '')) changes.push('路由模型目录');
     if ((saved.modelsMax ?? 2) !== (current.modelsMax ?? 2)) changes.push('常驻上限');

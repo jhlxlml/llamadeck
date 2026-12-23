@@ -146,6 +146,12 @@ export default function SimpleApp() {
   const { models, setModels, assets, modelsLoading, primaryModels, draftModels, scan, clearModelScan, invalidateScan } =
     useModelLibrary(setNotice);
   const engines = settings.engines || [];
+  const activeEngineId =
+    (settings.activeEngineId && engines.some((e) => e.id === settings.activeEngineId && e.valid)
+      ? settings.activeEngineId
+      : '') ||
+    engines.find((e) => e.valid)?.id ||
+    '';
   const {
     state,
     setState,
@@ -163,7 +169,7 @@ export default function SimpleApp() {
     openWebUI,
     openLogs,
     clearDiskLogs,
-  } = useServerSession({ preset, engines, normalizePreset, onNotice: setNotice });
+  } = useServerSession({ preset, engines, activeEngineId, normalizePreset, onNotice: setNotice });
 
   const commandPending = useSyncExternalStore(commandDrafts.subscribe, () => commandDrafts.pending(preset.id));
   const anyCommandPending = useSyncExternalStore(commandDrafts.subscribe, commandDrafts.hasPending);
@@ -274,20 +280,18 @@ export default function SimpleApp() {
       setNotice(engine.message);
       return;
     }
-    await saveSettings({ ...settings, engines: [...engines.filter((item) => item.path !== engine.path), engine] });
-    setPreset((current) => ({ ...current, engineId: engine.id }));
+    await saveSettings({ ...settings, engines: [...engines.filter((item) => item.path !== engine.path), engine], activeEngineId: engine.id });
+    setNotice(`已添加并启用引擎：${engine.name}`);
   };
 
   const removeEngine = async (engine: Engine) => {
     const remaining = engines.filter((item) => item.id !== engine.id);
-    await saveSettings({ ...settings, engines: remaining });
-    if (preset.engineId === engine.id) {
-      const fallbackId = remaining.find((item) => item.valid)?.id || '';
-      setPreset((current) => ({ ...current, engineId: fallbackId }));
-      if (fallbackId) {
-        const fb = remaining.find((item) => item.id === fallbackId);
-        setNotice(`已自动切换至备用引擎：${fb?.name || fallbackId}`);
-      }
+    const nextActiveId =
+      activeEngineId === engine.id ? remaining.find((item) => item.valid)?.id || '' : settings.activeEngineId || '';
+    await saveSettings({ ...settings, engines: remaining, activeEngineId: nextActiveId });
+    if (activeEngineId === engine.id && nextActiveId) {
+      const fb = remaining.find((item) => item.id === nextActiveId);
+      setNotice(`已自动切换至备用引擎：${fb?.name || nextActiveId}`);
     }
   };
 
@@ -806,7 +810,7 @@ export default function SimpleApp() {
             </div>
           </header>
           <div key={page} className="s-page-stage">
-          {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} directories={settings.modelDirectories} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} hardware={hardware} preflight={preflight} preflightLoading={preflightLoading} onStart={() => void start()} onStop={() => void stop()} onOpenWebUI={openWebUI} onOpenEngineSettings={() => { setSettingsTab('paths'); setPage('settings'); }} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDuplicate={duplicatePreset} onDelete={deletePreset} onSave={savePreset} onSaveAndRestart={async () => { await savePreset(); await restart(); }} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} onCreateFromCommand={async (next) => { const normalized = normalizePreset(next); await window.llama.savePreset(normalized); setPresets((items) => [...items, normalized]); setPreset(normalized); setNotice(`已从命令创建预设：${normalized.name}`); }} onAddEngine={addEngine} onAddModels={addModels} />}
+          {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} activeEngineId={activeEngineId} directories={settings.modelDirectories} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} hardware={hardware} preflight={preflight} preflightLoading={preflightLoading} onStart={() => void start()} onStop={() => void stop()} onOpenWebUI={openWebUI} onOpenEngineSettings={() => { setSettingsTab('paths'); setPage('settings'); }} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDuplicate={duplicatePreset} onDelete={deletePreset} onSave={savePreset} onSaveAndRestart={async () => { await savePreset(); await restart(); }} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} onCreateFromCommand={async (next) => { const normalized = normalizePreset(next); await window.llama.savePreset(normalized); setPresets((items) => [...items, normalized]); setPreset(normalized); setNotice(`已从命令创建预设：${normalized.name}`); }} onAddEngine={addEngine} onAddModels={addModels} />}
           {page === 'models' && <ModelsView models={models} engines={engines} hardware={hardware} loading={modelsLoading} query={query} directories={settings.modelDirectories} modelMeta={settings.modelMeta} onQuery={setQuery} onAddDirectory={addModels} onScan={() => scan(settings.modelDirectories, settings.favorites, settings.recentModels || [])} onRemoveDirectory={removeModels} onUse={useModelAsset} onUseAndStart={async (model) => { const nextPreset = normalizePreset({ ...preset, launchMode: 'single', modelPath: model.path }); setPreset(nextPreset); await startPreset(nextPreset); setPage('server'); }} onToggleFavorite={toggleFavorite} onUpdateMeta={updateModelMeta} onCheck={(model) => window.llama.checkModel(model.path)} />}
           {page === 'server' && <ServerView state={state} pool={pool} preset={state.preset || preset} presets={presets} models={models} apiEndpoint={apiEndpoint} onStart={start} onStartPreset={startPreset} onStop={stop} onSelectInstance={selectInstance} onStopAll={stopAllInstances} onRestart={restart} onOpenWebUI={openWebUI} onCopy={copyText} onClearLogs={runtimeLogs.clear} onOpenLogs={openLogs} onClearDiskLogs={clearDiskLogs} />}
           {page === 'chat' && <PlaygroundView state={state} pool={pool} preset={state.preset || preset} models={models} hardware={hardware} onGoLaunch={() => setPage('launch')} onStart={start} />}
@@ -817,7 +821,7 @@ export default function SimpleApp() {
               initialTab={settingsTab}
               settings={settings}
               engines={engines}
-              activeEngineId={preset.engineId}
+              activeEngineId={activeEngineId}
               presets={presets}
               theme={theme}
               themeColor={themeColor}
@@ -833,19 +837,13 @@ export default function SimpleApp() {
               onSelectEngine={async (engineId) => {
                 const target = engines.find((e) => e.id === engineId);
                 if (!target) return;
-                const nextPreset = normalizePreset({ ...preset, engineId });
-                setPreset(nextPreset);
-                if (presets.some((p) => p.id === nextPreset.id)) {
-                  await window.llama.savePreset(nextPreset);
-                  setPresets((items) => items.map((p) => (p.id === nextPreset.id ? nextPreset : p)));
-                }
+                await saveSettings({ ...settings, activeEngineId: engineId });
                 setNotice(`已切换当前引擎：${target.name}`);
               }}
               onRegisterEngine={async (engine) => {
                 if (!engine.valid) { setNotice(engine.message); return; }
-                await saveSettings({ ...settings, engines: [...engines.filter((item) => item.path !== engine.path), engine] });
-                setPreset((current) => ({ ...current, engineId: engine.id }));
-                setNotice(`已下载并注册引擎：${engine.name}`);
+                await saveSettings({ ...settings, engines: [...engines.filter((item) => item.path !== engine.path), engine], activeEngineId: engine.id });
+                setNotice(`已下载并启用引擎：${engine.name}`);
               }}
               onRemoveEngine={removeEngine}
               onAddModels={addModels}
