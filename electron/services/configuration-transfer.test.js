@@ -9,4 +9,29 @@ describe('single preset transfer', () => {
   it('rejects malformed numeric configuration before opening the export dialog', () => {
     expect(() => preparePresetExport({ id: 'test', temperature: null })).toThrow();
   });
+  it('sanitizes apiKey and strips absolute local paths when sanitize option is enabled', () => {
+    const result = preparePresetExport(
+      {
+        id: 'share1',
+        name: 'Muse Share',
+        apiKey: 'sk-secret-123',
+        modelsDir: 'D:\\Users\\alice\\models',
+        modelPath: 'D:\\Users\\alice\\models\\Muse-30B-Q4_K_M.gguf',
+        mmprojPath: 'D:\\Users\\alice\\models\\mmproj-Muse-30B.gguf',
+        draftModelPath: 'D:\\Users\\alice\\models\\dflash-Muse-30B.gguf',
+        loraPaths: ['D:\\Users\\alice\\models\\lora-a.gguf'],
+        loraScales: { 'D:\\Users\\alice\\models\\lora-a.gguf': 0.8 },
+      },
+      { sanitize: true },
+    );
+    const parsed = JSON.parse(result.content);
+    expect(parsed.apiKey).toBe('');
+    expect(parsed.modelsDir).toBe('');
+    expect(parsed.modelPath).toBe('Muse-30B-Q4_K_M.gguf');
+    expect(parsed.mmprojPath).toBe('mmproj-Muse-30B.gguf');
+    expect(parsed.draftModelPath).toBe('dflash-Muse-30B.gguf');
+    expect(parsed.loraPaths).toEqual(['lora-a.gguf']);
+    expect(parsed.loraScales).toEqual({ 'lora-a.gguf': 0.8 });
+    expect('engineId' in parsed).toBe(false);
+  });
 });

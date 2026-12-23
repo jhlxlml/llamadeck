@@ -10,6 +10,7 @@ import ToastContainer from './ToastContainer';
 import CommandPalette, { type PaletteAction } from './CommandPalette';
 import UiIcon from './UiIcon';
 import { inferSpeculativeType, normalizeOfficialArgs } from './command-model';
+import { resolveImportedPreset, sanitizePresetForExport } from './utils/preset-import';
 import { diffPresetFields } from './preset-diff';
 import { diagnoseFailure } from './startup-diagnostics';
 import { runtimeLogs } from './runtime-log-store';
@@ -107,7 +108,7 @@ export default function SimpleApp() {
   const [settingsTab, setSettingsTab] = useState<'general' | 'paths'>('general');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState('1.5.0');
+  const [appVersion, setAppVersion] = useState('1.5.1');
   const [hasAppUpdate, setHasAppUpdate] = useState(false);
   const [hardware, setHardware] = useState<HardwareSnapshot | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
@@ -547,19 +548,33 @@ export default function SimpleApp() {
   };
   const exportPreset = async () => {
     if (commandDrafts.pending(preset.id)) { setNotice('请先识别并应用参数汇总的修改，再导出配置。'); return; }
-    if (preset.apiKey && !(await confirmDialog({ title: '导出含密钥的配置', message: '导出的配置包含 API Key，请妥善保管且不要公开分享。是否继续？', confirmLabel: '继续导出' }))) return;
-    try { if (await window.llama.exportPreset(normalizePreset(preset))) setNotice('当前配置已导出。'); } catch (error) { setNotice(`导出失败：${String(error)}`); }
+    try {
+      const shareable = sanitizePresetForExport(normalizePreset(preset));
+      if (await window.llama.exportPreset(shareable)) {
+        setNotice('已导出脱敏分享配置（已自动移除 API Key、本机绝对路径与引擎信息）。');
+      }
+    } catch (error) { setNotice(`导出失败：${String(error)}`); }
   };
   const importPreset = async () => {
     if ((meaningfulChanges || commandPending) && !(await confirmDialog({ title: '导入配置', message: '导入会切换到新配置，未保存的表单修改将被放弃；命令草稿会保留。是否继续？', confirmLabel: '继续导入' }))) return;
     try {
       const imported = await window.llama.importPreset();
       if (!imported) return;
-      const next = normalizePreset({ ...imported, id: crypto.randomUUID(), engineId: engines.some((item) => item.id === imported.engineId) ? imported.engineId : '' });
-      await window.llama.savePreset(next);
-      setPresets((items) => [...items, next]);
-      setPreset(next);
-      setNotice(`已导入为新配置：${next.name}。请确认本机引擎与模型路径。`);
+      const { preset: resolved, matched, missing } = resolveImportedPreset(
+        normalizePreset({ ...imported, id: crypto.randomUUID() }),
+        primaryModels,
+        draftModels,
+        assets,
+        settings.modelDirectories,
+      );
+      await window.llama.savePreset(resolved);
+      setPresets((items) => [...items, resolved]);
+      setPreset(resolved);
+      const summaryParts = [
+        matched.length ? `已自动匹配 ${matched.length} 项本地模型/资产` : '',
+        missing.length ? `未找到：${missing.slice(0, 2).join('、')}${missing.length > 2 ? '…' : ''}` : '',
+      ].filter(Boolean);
+      setNotice(`已导入配置「${resolved.name}」${summaryParts.length ? `（${summaryParts.join('；')}）` : ''}。`);
     } catch (error) { setNotice(`导入失败：${String(error)}`); }
   };
 
