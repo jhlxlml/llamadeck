@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BenchmarkRecord, InstancePoolSnapshot, Model, Preset, ServerState } from './types';
+import type { BenchmarkRecord, HardwareSnapshot, InstancePoolSnapshot, Model, Preset, ServerState } from './types';
 import UiIcon from './UiIcon';
 import MarkdownView from './MarkdownView';
 import BenchmarkHistoryPanel from './components/BenchmarkHistoryPanel';
 import PromptLibraryModal, { loadCustomPrompts, saveCustomPrompts, type CustomPrompt } from './components/PromptLibraryModal';
+import { evaluateConcurrencyLimit } from './auto-tune';
+import { estimateTokens, retrieveRelevantChunks } from './utils/doc-rag';
 import { toastStore } from './toast-store';
 import { useI18n } from './i18n-context';
 
@@ -12,6 +14,8 @@ type ChatMessage = {
   role: 'user' | 'assistant';
   content: string;
   imageUrl?: string;
+  docLabel?: string;
+  docContext?: string;
   reasoning?: string;
   toolCallsText?: string;
   error?: string;
@@ -90,6 +94,7 @@ function saveSessions(sessions: ChatSession[]) {
 
 type BenchmarkSummary = {
   rounds: number;
+  concurrency?: number;
   avgTtftMs: number;
   avgTps: number;
   totalElapsedSec: number;
@@ -113,6 +118,7 @@ export default function PlaygroundView({
   pool,
   preset,
   models,
+  hardware = null,
   onGoLaunch,
   onStart,
 }: {
@@ -120,6 +126,7 @@ export default function PlaygroundView({
   pool?: InstancePoolSnapshot;
   preset: Preset;
   models: Model[];
+  hardware?: HardwareSnapshot | null;
   onGoLaunch: () => void;
   onStart: () => void;
 }) {
@@ -146,6 +153,8 @@ export default function PlaygroundView({
   const [maxTokens, setMaxTokens] = useState(512);
   const [input, setInput] = useState('');
   const [attachedImage, setAttachedImage] = useState('');
+  const [attachedDoc, setAttachedDoc] = useState<{ name: string; content: string; tokens: number } | null>(null);
+  const [benchConcurrency, setBenchConcurrency] = useState<1 | 2 | 4>(1);
   const [streamingId, setStreamingId] = useState('');
   const [benchmarking, setBenchmarking] = useState(false);
   const [benchmarkResult, setBenchmarkResult] = useState<BenchmarkSummary | null>(null);
@@ -163,9 +172,13 @@ export default function PlaygroundView({
   const [serverModels, setServerModels] = useState<string[]>([]);
   const [selectedServerModel, setSelectedServerModel] = useState('');
   const activeIdRef = useRef('');
+  const benchBatchRef = useRef<{ ids: Set<string>; done: Map<string, NonNullable<ChatMessage['metrics']>>; resolve: () => void } | null>(null);
   const pendingResolveRef = useRef<((metrics: ChatMessage['metrics'] | null) => void) | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const docInputRef = useRef<HTMLInputElement>(null);
+  const activeModel = models.find((m) => m.path === (state.preset?.modelPath || preset.modelPath));
+  const concurrencyAdvice = evaluateConcurrencyLimit(activeModel, state.preset || preset, hardware);
 
   const defaultModelName =
     models.find((item) => item.path === preset.modelPath)?.name.replace(/\.gguf$/i, '') ||
@@ -253,6 +266,20 @@ export default function PlaygroundView({
           setter((prev) => ({ ...prev, error: event.message || '请求失败' }));
           arenaDoneRef.current.add(event.id);
           if (arenaDoneRef.current.size >= 2) setArenaRunning(false);
+        }
+        return;
+      }
+      if (benchBatchRef.current?.ids.has(event.id)) {
+        if (event.type === 'done' || event.type === 'error') {
+          benchBatchRef.current.done.set(event.id, {
+            ttftMs: event.ttftMs || 0,
+            elapsedMs: event.elapsedMs || 0,
+            completionTokens: event.completionTokens || 0,
+            tps: event.tps || 0,
+          });
+          if (benchBatchRef.current.done.size >= benchBatchRef.current.ids.size) {
+            benchBatchRef.current.resolve();
+          }
         }
         return;
       }
@@ -379,9 +406,50 @@ export default function PlaygroundView({
     reader.readAsDataURL(file);
   };
 
-  const runTurn = async (text: string, imageUrl: string, baseHistory: ChatMessage[]) => {
+  const attachDocFile = (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toastStore.push('文档体积超过 2 MB，请截取关键片段后导入。', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = String(reader.result || '').trim();
+      if (!content) {
+        toastStore.push('文档内容为空。', 'error');
+        return;
+      }
+      const tokens = estimateTokens(content);
+      setAttachedDoc({ name: file.name, content, tokens });
+      toastStore.push(`已载入文档 ${file.name}（约 ${tokens.toLocaleString()} tok）`, 'success');
+    };
+    reader.readAsText(file);
+  };
+
+  const runTurn = async (
+    text: string,
+    imageUrl: string,
+    baseHistory: ChatMessage[],
+    doc?: { name: string; content: string } | null,
+  ) => {
     if (state.status !== 'ready' || typeof window.llama?.chatStart !== 'function') return null;
-    const userMsg: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: text, ...(imageUrl ? { imageUrl } : {}) };
+    let docLabel: string | undefined;
+    let docContext: string | undefined;
+    if (doc) {
+      const budget = Math.max(1200, Math.min(8000, Math.floor(((state.preset || preset).contextSize || 4096) * 0.45)));
+      const rag = retrieveRelevantChunks(doc.content, text, budget);
+      docLabel = rag.truncated
+        ? `${doc.name} · 命中 ${rag.usedChunks}/${rag.totalChunks} 段 (~${rag.estimatedTokens} tok)`
+        : `${doc.name} · 全文 (~${rag.estimatedTokens} tok)`;
+      docContext = `以下为参考文档《${doc.name}》的相关内容：\n\n${rag.contextText}\n\n请基于以上文档回答问题：\n${text}`;
+    }
+    const userMsg: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: text,
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(docLabel ? { docLabel, docContext } : {}),
+    };
     const assistantId = crypto.randomUUID();
     const assistantMsg: ChatMessage = { id: assistantId, role: 'assistant', content: '' };
     const nextHistory = [...baseHistory, userMsg];
@@ -392,16 +460,17 @@ export default function PlaygroundView({
     const payloadMessages: { role: 'system' | 'user' | 'assistant'; content: string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] }[] = [];
     if (systemPrompt.trim()) payloadMessages.push({ role: 'system', content: systemPrompt.trim() });
     for (const item of nextHistory) {
+      const effectiveText = item.docContext || item.content;
       if (item.imageUrl) {
         payloadMessages.push({
           role: item.role,
           content: [
-            ...(item.content.trim() ? [{ type: 'text' as const, text: item.content }] : []),
+            ...(effectiveText.trim() ? [{ type: 'text' as const, text: effectiveText }] : []),
             { type: 'image_url' as const, image_url: { url: item.imageUrl } },
           ],
         });
-      } else if (item.content.trim()) {
-        payloadMessages.push({ role: item.role, content: item.content });
+      } else if (effectiveText.trim()) {
+        payloadMessages.push({ role: item.role, content: effectiveText });
       }
     }
 
@@ -451,37 +520,79 @@ export default function PlaygroundView({
 
   const send = async () => {
     const text = input.trim();
-    if ((!text && !attachedImage) || streamingId || benchmarking) return;
+    if ((!text && !attachedImage && !attachedDoc) || streamingId || benchmarking) return;
     const img = attachedImage;
+    const doc = attachedDoc;
     setInput('');
     setAttachedImage('');
-    await runTurn(text || '请描述这张图片的内容。', img, messages);
+    setAttachedDoc(null);
+    await runTurn(text || (doc ? `请总结文档《${doc.name}》的核心要点。` : '请描述这张图片的内容。'), img, messages, doc);
   };
 
   const runBenchmark = async () => {
-    if (streamingId || benchmarking || state.status !== 'ready') return;
+    if (streamingId || benchmarking || state.status !== 'ready' || typeof window.llama?.chatStart !== 'function') return;
+    if (benchConcurrency > concurrencyAdvice.maxRecommended) {
+      toastStore.push(`提示：当前硬件建议并发 ≤ ${concurrencyAdvice.maxRecommended}×，${benchConcurrency}× 压测可能触发显存紧张或排队。`, 'info');
+    } else if (benchConcurrency > 1 && concurrencyAdvice.warning) {
+      toastStore.push(concurrencyAdvice.warning, 'info');
+    }
     setBenchmarking(true);
     setBenchmarkResult(null);
     setMessages([]);
-    const results: NonNullable<ChatMessage['metrics']>[] = [];
-    let history: ChatMessage[] = [];
-    for (const prompt of benchmarkPrompts) {
-      const metrics = await runTurn(prompt, '', history);
-      if (!metrics) break;
-      results.push(metrics);
-      history = [];
+
+    let summary: BenchmarkSummary | null = null;
+    if (benchConcurrency === 1) {
+      const results: NonNullable<ChatMessage['metrics']>[] = [];
+      for (const prompt of benchmarkPrompts) {
+        const metrics = await runTurn(prompt, '', []);
+        if (!metrics) break;
+        results.push(metrics);
+      }
+      if (results.length) {
+        const avgTtftMs = Math.round(results.reduce((s, r) => s + r.ttftMs, 0) / results.length);
+        const avgTps = Number((results.reduce((s, r) => s + r.tps, 0) / results.length).toFixed(1));
+        const totalElapsedSec = Number((results.reduce((s, r) => s + r.elapsedMs, 0) / 1000).toFixed(2));
+        summary = { rounds: results.length, concurrency: 1, avgTtftMs, avgTps, totalElapsedSec };
+      }
+    } else {
+      const ids = Array.from({ length: benchConcurrency }, () => crypto.randomUUID());
+      const startedAt = Date.now();
+      const doneMap = new Map<string, NonNullable<ChatMessage['metrics']>>();
+      await new Promise<void>((resolve) => {
+        benchBatchRef.current = { ids: new Set(ids), done: doneMap, resolve };
+        void Promise.all(
+          ids.map((id, i) =>
+            window.llama.chatStart!({
+              id,
+              model: modelName,
+              messages: [{ role: 'user', content: benchmarkPrompts[i % benchmarkPrompts.length] }],
+              temperature,
+              maxTokens: Math.min(256, maxTokens > 0 ? maxTokens : 256),
+            }).catch(() => {
+              doneMap.set(id, { ttftMs: 0, elapsedMs: 0, completionTokens: 0, tps: 0 });
+              if (doneMap.size >= ids.length) resolve();
+            }),
+          ),
+        );
+      });
+      benchBatchRef.current = null;
+      const wallSec = Math.max(0.05, (Date.now() - startedAt) / 1000);
+      const valid = [...doneMap.values()].filter((m) => m.completionTokens > 0);
+      if (valid.length) {
+        const totalTokens = valid.reduce((s, m) => s + m.completionTokens, 0);
+        const avgTtftMs = Math.round(valid.reduce((s, m) => s + m.ttftMs, 0) / valid.length);
+        const totalTps = Number((totalTokens / wallSec).toFixed(1));
+        summary = { rounds: valid.length, concurrency: benchConcurrency, avgTtftMs, avgTps: totalTps, totalElapsedSec: Number(wallSec.toFixed(2)) };
+      }
     }
-    if (results.length) {
-      const avgTtftMs = Math.round(results.reduce((s, r) => s + r.ttftMs, 0) / results.length);
-      const avgTps = Number((results.reduce((s, r) => s + r.tps, 0) / results.length).toFixed(1));
-      const totalElapsedSec = Number((results.reduce((s, r) => s + r.elapsedMs, 0) / 1000).toFixed(2));
-      const summary = { rounds: results.length, avgTtftMs, avgTps, totalElapsedSec };
+
+    if (summary) {
       setBenchmarkResult(summary);
       if (typeof window.llama?.saveBenchmark === 'function') {
         const record: BenchmarkRecord = {
           id: crypto.randomUUID(),
           createdAt: new Date().toISOString(),
-          model: modelName,
+          model: benchConcurrency > 1 ? `${modelName} (${benchConcurrency}× 并发)` : modelName,
           rounds: summary.rounds,
           avgTtftMs: summary.avgTtftMs,
           avgTps: summary.avgTps,
@@ -627,8 +738,14 @@ export default function PlaygroundView({
       onDrop={(e) => {
         e.preventDefault();
         setDragOver(false);
-        const imgFile = [...e.dataTransfer.files].find((f) => f.type.startsWith('image/'));
-        if (imgFile) attachFile(imgFile);
+        const files = [...e.dataTransfer.files];
+        const imgFile = files.find((f) => f.type.startsWith('image/'));
+        if (imgFile) {
+          attachFile(imgFile);
+          return;
+        }
+        const docFile = files.find((f) => /\.(txt|md|json|csv|log|ts|tsx|js|jsx|py|c|cpp|h|rs|go|java|html|css|ya?ml|xml|sql|sh|ps1)$/i.test(f.name) || f.type.startsWith('text/'));
+        if (docFile) attachDocFile(docFile);
       }}
     >
       <div className="s-chat-top">
@@ -667,9 +784,21 @@ export default function PlaygroundView({
                 <UiIcon name="wrench" size={13} />
                 {t.chat.jsonTools}
               </button>
-              <button type="button" disabled={Boolean(streamingId) || benchmarking} onClick={() => void runBenchmark()}>
+              <select
+                className="s-prompt-select"
+                aria-label="压测并发数"
+                title={concurrencyAdvice.reason}
+                value={benchConcurrency}
+                disabled={Boolean(streamingId) || benchmarking}
+                onChange={(e) => setBenchConcurrency(Number(e.target.value) as 1 | 2 | 4)}
+              >
+                <option value={1}>1× 顺序{concurrencyAdvice.maxRecommended === 1 ? ' (推荐)' : ''}</option>
+                <option value={2}>2× 并发{concurrencyAdvice.maxRecommended === 2 ? ' (推荐)' : concurrencyAdvice.maxRecommended < 2 ? ' (超硬件)' : ''}</option>
+                <option value={4}>4× 并发{concurrencyAdvice.maxRecommended === 4 ? ' (推荐)' : concurrencyAdvice.maxRecommended < 4 ? ' (超硬件)' : ''}</option>
+              </select>
+              <button type="button" disabled={Boolean(streamingId) || benchmarking} onClick={() => void runBenchmark()} title={concurrencyAdvice.reason}>
                 <UiIcon name="activity" size={14} />
-                {benchmarking ? t.chat.benching : t.chat.bench3}
+                {benchmarking ? t.chat.benching : benchConcurrency > 1 ? `${benchConcurrency}× 并发压测` : t.chat.bench3}
               </button>
               {benchmarkHistory.length > 0 && (
                 <button type="button" onClick={() => setShowHistory((prev) => !prev)}>
@@ -922,7 +1051,10 @@ export default function PlaygroundView({
         <div className="s-bench-summary" role="status">
           <UiIcon name="sparkles" size={15} />
           <span>
-            完成 {benchmarkResult.rounds} 轮测速：平均首字延迟 <strong>{benchmarkResult.avgTtftMs} ms</strong> · 平均生成速度{' '}
+            {benchmarkResult.concurrency && benchmarkResult.concurrency > 1
+              ? `完成 ${benchmarkResult.concurrency}× 并发压测：平均首字延迟 `
+              : `完成 ${benchmarkResult.rounds} 轮测速：平均首字延迟 `}
+            <strong>{benchmarkResult.avgTtftMs} ms</strong> · {benchmarkResult.concurrency && benchmarkResult.concurrency > 1 ? '总吞吐 ' : '平均生成速度 '}
             <strong>{benchmarkResult.avgTps} tok/s</strong> · 总耗时 {benchmarkResult.totalElapsedSec}s
           </span>
         </div>
@@ -973,6 +1105,12 @@ export default function PlaygroundView({
                 )}
               </div>
             </div>
+            {msg.docLabel && (
+              <div className="s-chat-doc-badge">
+                <UiIcon name="file" size={12} />
+                <span>{msg.docLabel}</span>
+              </div>
+            )}
             {msg.imageUrl && <img className="s-chat-image" src={msg.imageUrl} alt="已附加图片" />}
             {msg.reasoning && (
               <details className="s-chat-reasoning">
@@ -1016,6 +1154,16 @@ export default function PlaygroundView({
         </div>
       )}
 
+      {attachedDoc && (
+        <div className="s-chat-doc-chip">
+          <UiIcon name="file" size={14} />
+          <span><strong>{attachedDoc.name}</strong> · 约 {attachedDoc.tokens.toLocaleString()} tok（发送时自动按相关性切片注入）</span>
+          <button type="button" className="s-close" aria-label="移除文档" onClick={() => setAttachedDoc(null)}>
+            <UiIcon name="close" size={13} />
+          </button>
+        </div>
+      )}
+
       <div className="s-chat-composer">
         <input
           ref={fileInputRef}
@@ -1024,6 +1172,16 @@ export default function PlaygroundView({
           hidden
           onChange={(event) => {
             attachFile(event.target.files?.[0]);
+            event.target.value = '';
+          }}
+        />
+        <input
+          ref={docInputRef}
+          type="file"
+          accept=".txt,.md,.json,.csv,.log,.ts,.tsx,.js,.jsx,.py,.c,.cpp,.h,.rs,.go,.java,.html,.css,.yaml,.yml,.xml,.sql,.sh,.ps1"
+          hidden
+          onChange={(event) => {
+            attachDocFile(event.target.files?.[0]);
             event.target.value = '';
           }}
         />
@@ -1036,6 +1194,16 @@ export default function PlaygroundView({
           onClick={() => fileInputRef.current?.click()}
         >
           <UiIcon name="plus" size={16} />
+        </button>
+        <button
+          type="button"
+          className="s-icon-btn"
+          title="附加本地文档（TXT/MD/JSON/代码）"
+          aria-label="附加本地文档"
+          disabled={Boolean(streamingId)}
+          onClick={() => docInputRef.current?.click()}
+        >
+          <UiIcon name="file" size={15} />
         </button>
         <textarea
           rows={2}
@@ -1058,7 +1226,7 @@ export default function PlaygroundView({
             <UiIcon name="stop" size={16} />
           </button>
         ) : (
-          <button type="button" className="s-icon-btn primary" title={t.chat.send} aria-label={t.chat.send} disabled={!input.trim() && !attachedImage} onClick={() => void send()}>
+          <button type="button" className="s-icon-btn primary" title={t.chat.send} aria-label={t.chat.send} disabled={!input.trim() && !attachedImage && !attachedDoc} onClick={() => void send()}>
             <UiIcon name="send" size={16} />
           </button>
         )}

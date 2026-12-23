@@ -289,20 +289,30 @@ export default function ServerView({
           {slots.length > 0 && (
             <div className="s-card s-metric-card">
               <div className="s-metric-head">
-                <span>并发槽位（/slots）</span>
+                <span>并发槽位 / KV Cache</span>
                 <strong>
                   {slots.filter((s) => s.isProcessing).length} / {slots.length} 活跃
                 </strong>
               </div>
-              <div className="s-progress-track">
-                <div
-                  className="s-progress-fill"
-                  style={{
-                    width: `${Math.min(100, Math.round((slots.filter((s) => s.isProcessing).length / Math.max(1, slots.length)) * 100))}%`,
-                  }}
-                />
+              <div className="s-slot-list">
+                {slots.slice(0, 6).map((slot) => {
+                  const pct = slot.nCtx > 0 ? Math.min(100, Math.round((slot.nPast / slot.nCtx) * 100)) : 0;
+                  const tone = pct >= 88 ? 'hot' : pct >= 65 ? 'warm' : 'cool';
+                  return (
+                    <div key={slot.id} className="s-slot-row">
+                      <div className="s-slot-meta">
+                        <span className={`s-slot-tag ${slot.isProcessing ? 'busy' : ''}`}>
+                          #{slot.id} {slot.isProcessing ? '推理中' : '空闲'}
+                        </span>
+                        <small>{slot.nPast.toLocaleString()} / {slot.nCtx ? slot.nCtx.toLocaleString() : '—'} ({pct}%)</small>
+                      </div>
+                      <div className="s-sidebar-hw-bar">
+                        <i className={tone} style={{ width: `${Math.max(slot.isProcessing ? 4 : 0, pct)}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-              <small>单槽上下文 {slots[0]?.nCtx ? slots[0].nCtx.toLocaleString() : '—'} tokens</small>
             </div>
           )}
           {(liveSpeed.evalTps || liveSpeed.promptTps) && (

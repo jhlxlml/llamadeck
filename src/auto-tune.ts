@@ -358,3 +358,57 @@ export function evaluateModelQuickFit(model: Model, hardware: HardwareSnapshot |
   }
   return null;
 }
+
+export type ConcurrencyAdvice = {
+  maxRecommended: 1 | 2 | 4;
+  configuredParallel: number;
+  kvPerSlotMB: number;
+  reason: string;
+  warning: string;
+};
+
+export function evaluateConcurrencyLimit(
+  model: Model | undefined,
+  preset: Pick<Preset, 'contextSize' | 'parallel' | 'officialArgs'>,
+  hardware: HardwareSnapshot | null | undefined,
+): ConcurrencyAdvice {
+  const configuredParallel =
+    preset.officialArgs?.['--parallel']?.enabled && preset.parallel > 0 ? Math.round(preset.parallel) : 1;
+  const singleSlot = computeMemoryEstimate(model, { ...preset, parallel: 1, officialArgs: { ...preset.officialArgs, '--parallel': { enabled: false, value: '1' } } });
+  const kvPerSlotMB = Math.max(64, singleSlot.kvMB);
+
+  if (!hardware) {
+    const maxRec: 1 | 2 | 4 = configuredParallel >= 4 ? 4 : configuredParallel >= 2 ? 2 : 1;
+    return {
+      maxRecommended: maxRec,
+      configuredParallel,
+      kvPerSlotMB,
+      reason: `未检测到硬件信息，按当前 --parallel=${configuredParallel} 建议 ≤${maxRec} 并发`,
+      warning: '',
+    };
+  }
+
+  const totalVramMB = (hardware.gpus || []).reduce((sum, g) => sum + Math.max(0, g.memTotalMB || 0), 0);
+  const freeVramMB = (hardware.gpus || []).reduce((sum, g) => sum + Math.max(0, (g.memTotalMB || 0) - (g.memUsedMB || 0)), 0);
+  const freeRamMB = Math.max(0, hardware.memory?.freeMB || 0);
+  const cores = hardware.cpu?.cores || 4;
+
+  // Estimate how many extra KV slots fit in headroom beyond current loaded state
+  const headroomMB = totalVramMB > 0 ? Math.max(0, freeVramMB - 600) : Math.max(0, freeRamMB - 1536);
+  const memSupportedSlots = 1 + Math.floor(headroomMB / kvPerSlotMB);
+  const computeCap = totalVramMB >= 16000 ? 4 : totalVramMB >= 8000 ? 2 : totalVramMB > 0 ? 1 : cores >= 16 ? 2 : 1;
+  const hwCap = Math.max(1, Math.min(4, memSupportedSlots, computeCap));
+  const maxRecommended: 1 | 2 | 4 = hwCap >= 4 ? 4 : hwCap >= 2 ? 2 : 1;
+
+  const reason =
+    totalVramMB > 0
+      ? `本机可用显存 ${(freeVramMB / 1024).toFixed(1)} GB，单槽 KV 约 ${(kvPerSlotMB / 1024).toFixed(2)} GB，硬件建议并发 ≤ ${maxRecommended}×`
+      : `纯 CPU 模式（${cores} 核 / 可用内存 ${(freeRamMB / 1024).toFixed(1)} GB），硬件建议并发 ≤ ${maxRecommended}×`;
+
+  const warning =
+    configuredParallel === 1
+      ? '当前服务 --parallel=1，选择 2×/4× 并发将在服务端排队串行执行（如需真并行请在启动页开启 --parallel）。'
+      : '';
+
+  return { maxRecommended, configuredParallel, kvPerSlotMB, reason, warning };
+}

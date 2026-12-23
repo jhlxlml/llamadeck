@@ -33,6 +33,27 @@ export default function CommandSummary({ preset, executable = 'llama-server.exe'
       window.setTimeout(() => setCopied(false), 1500);
     } catch {}
   };
+
+  const exportScript = () => {
+    try {
+      const fullCmd = commandFor(preset, shell, executable);
+      const safeName = (preset.name || 'llamadeck').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 40) || 'llamadeck';
+      const content =
+        shell === 'cmd'
+          ? `@echo off\r\nchcp 65001 >nul\r\ntitle LlamaDeck - ${preset.name || 'Server'}\r\n${fullCmd}\r\npause\r\n`
+          : `# LlamaDeck - ${preset.name || 'Server'}\r\n$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()\r\n${fullCmd}\r\n`;
+      const ext = shell === 'cmd' ? 'bat' : 'ps1';
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `start-${safeName}.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
   const synchronize = (force = false) => {
     try {
       const base = commandFor(preset, shell, displayExecutable);
@@ -80,6 +101,9 @@ export default function CommandSummary({ preset, executable = 'llama-server.exe'
         </div>
         <button type="button" className={`s-icon-btn-sm ${copied ? 'is-copied' : ''}`} title={copied ? '已复制' : t.common.copy} aria-label={t.common.copy} onClick={() => void copyCommand()}>
           <UiIcon name={copied ? 'check' : 'copy'} size={14} />
+        </button>
+        <button type="button" className="s-icon-btn-sm" title={`导出独立启动脚本 (.${shell === 'cmd' ? 'bat' : 'ps1'})`} aria-label="导出独立启动脚本" onClick={exportScript}>
+          <UiIcon name="download" size={14} />
         </button>
       </div>
     </div>

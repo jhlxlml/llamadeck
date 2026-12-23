@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeAutoTuneRecommendation, computeLayerPlan, computeMemoryEstimate, evaluateHardwareFit, evaluateModelQuickFit } from './auto-tune';
+import { computeAutoTuneRecommendation, computeLayerPlan, computeMemoryEstimate, evaluateConcurrencyLimit, evaluateHardwareFit, evaluateModelQuickFit } from './auto-tune';
 import type { HardwareSnapshot, Model, Preset } from './types';
 
 const baseModel: Model = {
@@ -104,5 +104,15 @@ describe('auto-tune & VRAM fit', () => {
 
     expect(evaluateModelQuickFit(baseModel, hw12)?.level).toBe('optimal');
     expect(evaluateModelQuickFit(baseModel, makeHardware(4096, 512))?.level).toBe('offload');
+  });
+
+  it('caps recommended benchmark concurrency based on GPU VRAM and CPU hardware', () => {
+    const hw24 = makeHardware(24576, 6000);
+    const hw6 = makeHardware(6144, 5200);
+    const parallelPreset: Preset = { ...basePreset, parallel: 4, officialArgs: { '--parallel': { enabled: true, value: '4' } } };
+
+    expect(evaluateConcurrencyLimit(baseModel, parallelPreset, hw24).maxRecommended).toBe(4);
+    expect(evaluateConcurrencyLimit(baseModel, parallelPreset, hw6).maxRecommended).toBe(1);
+    expect(evaluateConcurrencyLimit(baseModel, basePreset, hw24).warning).toContain('--parallel=1');
   });
 });

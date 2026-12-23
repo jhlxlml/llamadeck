@@ -11,9 +11,9 @@ import { evaluateModelQuickFit } from './auto-tune';
 
 type CheckResult = { valid: boolean; message: string; size?: number; modifiedAt?: number };
 const formatSize = (size: number) => size >= 1073741824 ? `${(size / 1073741824).toFixed(2)} GB` : `${(size / 1048576).toFixed(1)} MB`;
-type Props = { models: Model[]; engines?: Engine[]; hardware?: HardwareSnapshot | null; query: string; directories: string[]; loading?: boolean; modelMeta?: Record<string, ModelMeta>; onQuery: (value: string) => void; onAddDirectory: () => void; onScan: () => void; onRemoveDirectory: (directory: string) => void; onUse: (model: Model) => void; onToggleFavorite: (model: Model) => void; onUpdateMeta?: (path: string, meta: ModelMeta) => void; onCheck: (model: Model) => Promise<CheckResult> };
+type Props = { models: Model[]; engines?: Engine[]; hardware?: HardwareSnapshot | null; query: string; directories: string[]; loading?: boolean; modelMeta?: Record<string, ModelMeta>; onQuery: (value: string) => void; onAddDirectory: () => void; onScan: () => void; onRemoveDirectory: (directory: string) => void; onUse: (model: Model) => void; onUseAndStart?: (model: Model) => void; onToggleFavorite: (model: Model) => void; onUpdateMeta?: (path: string, meta: ModelMeta) => void; onCheck: (model: Model) => Promise<CheckResult> };
 
-export default function ModelsView({ models, engines = [], hardware = null, query, directories, loading = false, modelMeta = {}, onQuery, onAddDirectory, onScan, onRemoveDirectory, onUse, onToggleFavorite, onUpdateMeta, onCheck }: Props) {
+export default function ModelsView({ models, engines = [], hardware = null, query, directories, loading = false, modelMeta = {}, onQuery, onAddDirectory, onScan, onRemoveDirectory, onUse, onUseAndStart, onToggleFavorite, onUpdateMeta, onCheck }: Props) {
   const { t } = useI18n();
   const [visibleCount, setVisibleCount] = useState(80);
   const [kindFilter, setKindFilter] = useState<'all' | Model['kind']>('all');
@@ -71,6 +71,11 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
           <button type="button" className={`s-model-action s-model-favorite ${model.favorite ? 'is-favorite' : ''}`} title={model.favorite ? '取消收藏' : '收藏模型'} aria-label={`${model.favorite ? '取消收藏' : '收藏模型'} ${model.name}`} aria-pressed={Boolean(model.favorite)} onClick={() => onToggleFavorite(model)}><UiIcon name={model.favorite ? 'star-filled' : 'star'} size={16} /></button>
           <button type="button" className="s-model-action s-model-detail" onClick={() => void openDetail(model)}><UiIcon name="info" size={15} /><span>{t.models.detail}</span></button>
           <button type="button" className="s-model-action s-model-use" onClick={() => onUse(model)}><UiIcon name="play" size={13} /><span>{model.kind === 'mmproj' ? t.models.useMmproj : model.kind === 'draft' ? t.models.useDraft : model.kind === 'lora' ? t.models.useLora : t.models.useModel}</span></button>
+          {onUseAndStart && (!model.kind || model.kind === 'model') && (
+            <button type="button" className="s-model-action s-model-quicklaunch" title="设为主模型并立即启动服务" aria-label={`立即启动 ${model.name}`} onClick={() => onUseAndStart(model)}>
+              <UiIcon name="rocket" size={14} />
+            </button>
+          )}
         </div>
       </article>
     );
