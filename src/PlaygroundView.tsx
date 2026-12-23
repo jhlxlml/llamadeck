@@ -1016,19 +1016,35 @@ export default function PlaygroundView({
           ))}
           {!sessions.length && <span className="s-chat-session-empty">{t.chat.sessionEmpty}</span>}
         </div>
-        {messages.length > 0 && (
-          <div className="s-settings-buttons">
-            <button type="button" className="s-icon-btn-sm" title={t.chat.exportMd} aria-label={t.chat.exportMd} onClick={() => void exportMarkdown()}>
-              <UiIcon name="copy" size={13} />
-            </button>
-            <button type="button" className="s-icon-btn-sm" title="下载 Markdown 文件" aria-label="下载 Markdown 文件" onClick={() => exportChatFile('md')}>
-              <UiIcon name="download" size={13} />
-            </button>
-            <button type="button" className="s-icon-btn-sm" title="下载 JSON 文件" aria-label="下载 JSON 文件" onClick={() => exportChatFile('json')}>
-              <UiIcon name="file" size={13} />
-            </button>
-          </div>
-        )}
+        {messages.length > 0 && (() => {
+          const ctxLimit = Math.max(512, (state.preset || preset).contextSize || 4096);
+          const usedTok =
+            estimateTokens(systemPrompt) +
+            messages.reduce((sum, m) => sum + estimateTokens(m.docContext || m.content || ''), 0);
+          const ctxPct = Math.min(100, Math.round((usedTok / ctxLimit) * 100));
+          const ctxTone = ctxPct >= 88 ? 'hot' : ctxPct >= 65 ? 'warm' : 'cool';
+          const fmtTok = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
+          return (
+            <div className="s-settings-buttons">
+              <span
+                className={`s-ctx-meter ${ctxTone}`}
+                title={`当前会话约 ${usedTok.toLocaleString()} / ${ctxLimit.toLocaleString()} tokens (${ctxPct}%)${ctxPct >= 85 ? ' · 接近上下文上限，建议新建会话' : ''}`}
+              >
+                <span>{fmtTok(usedTok)} / {fmtTok(ctxLimit)}</span>
+                <i className="s-ctx-meter-bar"><b style={{ width: `${ctxPct}%` }} /></i>
+              </span>
+              <button type="button" className="s-icon-btn-sm" title={t.chat.exportMd} aria-label={t.chat.exportMd} onClick={() => void exportMarkdown()}>
+                <UiIcon name="copy" size={13} />
+              </button>
+              <button type="button" className="s-icon-btn-sm" title="下载 Markdown 文件" aria-label="下载 Markdown 文件" onClick={() => exportChatFile('md')}>
+                <UiIcon name="download" size={13} />
+              </button>
+              <button type="button" className="s-icon-btn-sm" title="下载 JSON 文件" aria-label="下载 JSON 文件" onClick={() => exportChatFile('json')}>
+                <UiIcon name="file" size={13} />
+              </button>
+            </div>
+          );
+        })()}
       </div>
 
       {devPanelOpen && (
@@ -1126,6 +1142,17 @@ export default function PlaygroundView({
                 {msg.role === 'assistant' && msg.content && (
                   <button type="button" className="s-chat-copy" title="复制回复" aria-label="复制回复" onClick={() => void copyReply(msg.content)}>
                     <UiIcon name="copy" size={12} />
+                  </button>
+                )}
+                {!streamingId && !benchmarking && (
+                  <button
+                    type="button"
+                    className="s-chat-copy"
+                    title="删除此条消息"
+                    aria-label="删除此条消息"
+                    onClick={() => setMessages((prev) => prev.filter((item) => item.id !== msg.id))}
+                  >
+                    <UiIcon name="trash" size={12} />
                   </button>
                 )}
               </div>

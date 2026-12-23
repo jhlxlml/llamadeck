@@ -104,9 +104,10 @@ const pathInDirectory = (file: string | undefined, directory: string) => {
 
 export default function SimpleApp() {
   const [page, setPage] = useState<Page>('launch');
+  const [settingsTab, setSettingsTab] = useState<'general' | 'paths'>('general');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState('1.4.0');
+  const [appVersion, setAppVersion] = useState('1.5.0');
   const [hasAppUpdate, setHasAppUpdate] = useState(false);
   const [hardware, setHardware] = useState<HardwareSnapshot | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
@@ -278,8 +279,16 @@ export default function SimpleApp() {
   };
 
   const removeEngine = async (engine: Engine) => {
-    await saveSettings({ ...settings, engines: engines.filter((item) => item.id !== engine.id) });
-    if (preset.engineId === engine.id) setPreset((current) => ({ ...current, engineId: '' }));
+    const remaining = engines.filter((item) => item.id !== engine.id);
+    await saveSettings({ ...settings, engines: remaining });
+    if (preset.engineId === engine.id) {
+      const fallbackId = remaining.find((item) => item.valid)?.id || '';
+      setPreset((current) => ({ ...current, engineId: fallbackId }));
+      if (fallbackId) {
+        const fb = remaining.find((item) => item.id === fallbackId);
+        setNotice(`已自动切换至备用引擎：${fb?.name || fallbackId}`);
+      }
+    }
   };
 
   const clearEngine = () => {
@@ -797,13 +806,15 @@ export default function SimpleApp() {
             </div>
           </header>
           <div key={page} className="s-page-stage">
-          {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} directories={settings.modelDirectories} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} hardware={hardware} preflight={preflight} preflightLoading={preflightLoading} onStart={() => void start()} onStop={() => void stop()} onOpenWebUI={openWebUI} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDuplicate={duplicatePreset} onDelete={deletePreset} onSave={savePreset} onSaveAndRestart={async () => { await savePreset(); await restart(); }} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} onCreateFromCommand={async (next) => { const normalized = normalizePreset(next); await window.llama.savePreset(normalized); setPresets((items) => [...items, normalized]); setPreset(normalized); setNotice(`已从命令创建预设：${normalized.name}`); }} onAddEngine={addEngine} onAddModels={addModels} />}
+          {page === 'launch' && <LaunchView preset={preset} presets={presets} dirty={presetDirty || commandPending} engines={engines} directories={settings.modelDirectories} primaryModels={primaryModels} draftModels={draftModels} assets={assets} state={state} hardware={hardware} preflight={preflight} preflightLoading={preflightLoading} onStart={() => void start()} onStop={() => void stop()} onOpenWebUI={openWebUI} onOpenEngineSettings={() => { setSettingsTab('paths'); setPage('settings'); }} onChange={setPreset} onSelectPreset={selectPreset} onNew={newPreset} onDuplicate={duplicatePreset} onDelete={deletePreset} onSave={savePreset} onSaveAndRestart={async () => { await savePreset(); await restart(); }} onClearEngine={clearEngine} onImport={importPreset} onExport={exportPreset} onCreateFromCommand={async (next) => { const normalized = normalizePreset(next); await window.llama.savePreset(normalized); setPresets((items) => [...items, normalized]); setPreset(normalized); setNotice(`已从命令创建预设：${normalized.name}`); }} onAddEngine={addEngine} onAddModels={addModels} />}
           {page === 'models' && <ModelsView models={models} engines={engines} hardware={hardware} loading={modelsLoading} query={query} directories={settings.modelDirectories} modelMeta={settings.modelMeta} onQuery={setQuery} onAddDirectory={addModels} onScan={() => scan(settings.modelDirectories, settings.favorites, settings.recentModels || [])} onRemoveDirectory={removeModels} onUse={useModelAsset} onUseAndStart={async (model) => { const nextPreset = normalizePreset({ ...preset, launchMode: 'single', modelPath: model.path }); setPreset(nextPreset); await startPreset(nextPreset); setPage('server'); }} onToggleFavorite={toggleFavorite} onUpdateMeta={updateModelMeta} onCheck={(model) => window.llama.checkModel(model.path)} />}
           {page === 'server' && <ServerView state={state} pool={pool} preset={state.preset || preset} presets={presets} models={models} apiEndpoint={apiEndpoint} onStart={start} onStartPreset={startPreset} onStop={stop} onSelectInstance={selectInstance} onStopAll={stopAllInstances} onRestart={restart} onOpenWebUI={openWebUI} onCopy={copyText} onClearLogs={runtimeLogs.clear} onOpenLogs={openLogs} onClearDiskLogs={clearDiskLogs} />}
           {page === 'chat' && <PlaygroundView state={state} pool={pool} preset={state.preset || preset} models={models} hardware={hardware} onGoLaunch={() => setPage('launch')} onStart={start} />}
           {page === 'monitor' && <MonitorView state={state} />}
           {page === 'settings' && (
             <SettingsView
+              key={settingsTab}
+              initialTab={settingsTab}
               settings={settings}
               engines={engines}
               activeEngineId={preset.engineId}

@@ -1,17 +1,21 @@
 import { useState } from 'react';
-import type { Model, Preset, ServerState } from '../types';
+import type { Engine, Model, Preset, ServerState } from '../types';
 import UiIcon from '../UiIcon';
 import { useI18n } from '../i18n-context';
 import ConnectGuideModal from './ConnectGuideModal';
 
 export default function EndpointSummaryCard({
   preset,
+  selectedEngine,
   selectedModel,
   state,
+  onOpenEngineSettings,
 }: {
   preset: Preset;
+  selectedEngine?: Engine;
   selectedModel: Model | undefined;
   state: ServerState;
+  onOpenEngineSettings?: () => void;
 }) {
   const { t } = useI18n();
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
@@ -54,6 +58,25 @@ export default function EndpointSummaryCard({
             <UiIcon name="terminal" size={13} />
           </button>
         </div>
+      </div>
+      <div className="s-endpoint-row">
+        <span>{t.launch.engine}</span>
+        {onOpenEngineSettings ? (
+          <button
+            type="button"
+            className={`s-endpoint-link ${selectedEngine?.valid ? '' : 'warn'}`}
+            title="前往设置页切换引擎"
+            onClick={onOpenEngineSettings}
+          >
+            <span>
+              {selectedEngine
+                ? `${selectedEngine.name} · ${(selectedEngine.kind || 'unknown').toUpperCase()}`
+                : '未选择引擎'}
+            </span>
+          </button>
+        ) : (
+          <strong>{selectedEngine ? `${selectedEngine.name} · ${(selectedEngine.kind || 'unknown').toUpperCase()}` : '—'}</strong>
+        )}
       </div>
       <div className="s-endpoint-row">
         <span>{t.launch.endpointMode}</span>

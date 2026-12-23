@@ -36,7 +36,9 @@ export default function PresetBar({
   const [editingPresetId, setEditingPresetId] = useState('');
 
   const hasActiveInList = presets.some((item) => item.id === preset.id);
-  const displayPresets = hasActiveInList ? presets : [...presets, preset];
+  const displayPresets = (hasActiveInList ? presets : [...presets, preset])
+    .slice()
+    .sort((a, b) => Number(Boolean(b.id === preset.id ? preset.pinned : b.pinned)) - Number(Boolean(a.id === preset.id ? preset.pinned : a.pinned)));
   const isRunningThis = (state.status === 'ready' || state.status === 'starting') && state.preset?.id === preset.id;
 
   return (
@@ -57,6 +59,7 @@ export default function PresetBar({
           const isActive = item.id === preset.id;
           const isEditing = isActive && editingPresetId === item.id;
           const displayName = isActive ? (preset.name || item.name) : item.name;
+          const isPinned = Boolean(isActive ? preset.pinned : item.pinned);
           const isSaved = presets.some((p) => p.id === item.id);
           const isBroken = Boolean(brokenPresetIds?.has(item.id));
           return (
@@ -98,9 +101,21 @@ export default function PresetBar({
                     if (isActive) setEditingPresetId(item.id);
                   }}
                 >
+                  {isPinned && <span className="s-preset-pin-icon" title="已置顶"><UiIcon name="star-filled" size={11} /></span>}
                   {isBroken && <span className="s-preset-broken-dot" title="引擎或模型缺失" />}
                   <span className="s-preset-name">{displayName}</span>
                   {isActive && dirty && <span className="s-preset-dot" title="未保存修改" />}
+                </button>
+              )}
+              {isActive && !isEditing && (
+                <button
+                  type="button"
+                  className={`s-preset-remove ${isPinned ? 'is-pinned' : ''}`}
+                  title={isPinned ? '取消置顶' : '置顶当前预设'}
+                  aria-label={isPinned ? '取消置顶' : '置顶当前预设'}
+                  onClick={() => onChange({ ...preset, pinned: !isPinned })}
+                >
+                  <UiIcon name={isPinned ? 'star-filled' : 'star'} size={12} />
                 </button>
               )}
               {isSaved && (

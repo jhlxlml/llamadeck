@@ -190,7 +190,7 @@ export function PreflightSummary({ checks, loading, inline = false }: { checks: 
   );
 }
 
-export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, hardware: externalHardware, preflight, preflightLoading, onStart, onStop, onOpenWebUI, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onSaveAndRestart, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; hardware?: HardwareSnapshot | null; preflight?: PreflightCheck[]; preflightLoading?: boolean; onStart?: () => void; onStop?: () => void; onOpenWebUI?: () => void; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onSaveAndRestart?: () => void; onClearEngine?: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
+export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, hardware: externalHardware, preflight, preflightLoading, onStart, onStop, onOpenWebUI, onOpenEngineSettings, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onSaveAndRestart, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; hardware?: HardwareSnapshot | null; preflight?: PreflightCheck[]; preflightLoading?: boolean; onStart?: () => void; onStop?: () => void; onOpenWebUI?: () => void; onOpenEngineSettings?: () => void; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onSaveAndRestart?: () => void; onClearEngine?: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
   const { t } = useI18n();
   const [lowerTab, setLowerTab] = useState<'params' | 'command' | 'both'>('both');
   const [cmdModalOpen, setCmdModalOpen] = useState(false);
@@ -925,7 +925,13 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
             </div>
           );
         })()}
-        <EndpointSummaryCard preset={preset} selectedModel={selectedModel} state={state} />
+        <EndpointSummaryCard
+          preset={preset}
+          selectedEngine={selectedEngine}
+          selectedModel={selectedModel}
+          state={state}
+          onOpenEngineSettings={onOpenEngineSettings}
+        />
       </section>
     </div>
     <div className="s-lower-tabs" role="tablist" aria-label="下方工作区视图">
