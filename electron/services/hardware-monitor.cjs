@@ -4,8 +4,10 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 let prevCpuTimes = null;
-let cachedCpuTemp = { value: null, powerW: null, source: '', fetchedAt: 0 };
+let cachedCpuTemp = { value: null, powerW: null, source: '', fetchedAt: 0, miss: false };
 let cachedFallbackGpus = { value: null, fetchedAt: 0 };
+let cachedSnapshot = { value: null, fetchedAt: 0 };
+let inflightSnapshot = null;
 
 function execAsync(file, args, timeout = 2000) {
   return new Promise((resolve, reject) => {
@@ -37,7 +39,8 @@ function computeCpuPercent() {
 
 async function readCpuTemperature() {
   const now = Date.now();
-  if (now - cachedCpuTemp.fetchedAt < 5000) {
+  const ttl = cachedCpuTemp.miss ? 60000 : 15000;
+  if (cachedCpuTemp.fetchedAt && now - cachedCpuTemp.fetchedAt < ttl) {
     return { tempC: cachedCpuTemp.value, powerW: cachedCpuTemp.powerW, source: cachedCpuTemp.source };
   }
   let tempC = null;
@@ -77,7 +80,7 @@ async function readCpuTemperature() {
       }
     } catch {}
   }
-  cachedCpuTemp = { value: tempC, powerW, source, fetchedAt: now };
+  cachedCpuTemp = { value: tempC, powerW, source, fetchedAt: now, miss: tempC === null && powerW === null };
   return { tempC, powerW, source };
 }
 
@@ -207,47 +210,63 @@ async function readProcessMemoryMB(pid) {
 }
 
 async function collectHardwareSnapshot({ dataRoot, modelDirectories = [], serverPid } = {}) {
-  const cpus = os.cpus();
-  const totalMem = os.totalmem();
-  const freeMem = os.freemem();
-  const usedMem = Math.max(0, totalMem - freeMem);
+  const now = Date.now();
+  if (cachedSnapshot.value && now - cachedSnapshot.fetchedAt < 2500) {
+    return cachedSnapshot.value;
+  }
+  if (inflightSnapshot) return inflightSnapshot;
 
-  const [cpuTemp, gpus, processMemoryMB] = await Promise.all([
-    readCpuTemperature(),
-    readGpus(),
-    readProcessMemoryMB(serverPid),
-  ]);
+  inflightSnapshot = (async () => {
+    const cpus = os.cpus();
+    const totalMem = os.totalmem();
+    const freeMem = os.freemem();
+    const usedMem = Math.max(0, totalMem - freeMem);
 
-  const disks = readDisks([dataRoot, ...modelDirectories]);
+    const [cpuTemp, gpus, processMemoryMB] = await Promise.all([
+      readCpuTemperature(),
+      readGpus(),
+      readProcessMemoryMB(serverPid),
+    ]);
 
-  return {
-    timestamp: Date.now(),
-    cpu: {
-      model: (cpus[0]?.model || 'Unknown CPU').trim(),
-      cores: cpus.length,
-      speedMHz: cpus[0]?.speed || 0,
-      usagePercent: computeCpuPercent(),
-      tempC: cpuTemp.tempC,
-      powerW: cpuTemp.powerW,
-      tempSource: cpuTemp.source,
-    },
-    memory: {
-      totalMB: Math.round(totalMem / 1048576),
-      usedMB: Math.round(usedMem / 1048576),
-      freeMB: Math.round(freeMem / 1048576),
-      usedPercent: totalMem > 0 ? Math.round((usedMem / totalMem) * 100) : 0,
-      processMB: processMemoryMB,
-    },
-    gpus,
-    disks,
-    system: {
-      hostname: os.hostname(),
-      platform: typeof os.version === 'function' ? os.version() : `${os.type()} ${os.release()}`,
-      arch: os.arch(),
-      uptimeSec: Math.floor(os.uptime()),
-      dataRoot: dataRoot || '',
-    },
-  };
+    const disks = readDisks([dataRoot, ...modelDirectories]);
+
+    const snap = {
+      timestamp: Date.now(),
+      cpu: {
+        model: (cpus[0]?.model || 'Unknown CPU').trim(),
+        cores: cpus.length,
+        speedMHz: cpus[0]?.speed || 0,
+        usagePercent: computeCpuPercent(),
+        tempC: cpuTemp.tempC,
+        powerW: cpuTemp.powerW,
+        tempSource: cpuTemp.source,
+      },
+      memory: {
+        totalMB: Math.round(totalMem / 1048576),
+        usedMB: Math.round(usedMem / 1048576),
+        freeMB: Math.round(freeMem / 1048576),
+        usedPercent: totalMem > 0 ? Math.round((usedMem / totalMem) * 100) : 0,
+        processMB: processMemoryMB,
+      },
+      gpus,
+      disks,
+      system: {
+        hostname: os.hostname(),
+        platform: typeof os.version === 'function' ? os.version() : `${os.type()} ${os.release()}`,
+        arch: os.arch(),
+        uptimeSec: Math.floor(os.uptime()),
+        dataRoot: dataRoot || '',
+      },
+    };
+    cachedSnapshot = { value: snap, fetchedAt: Date.now() };
+    return snap;
+  })();
+
+  try {
+    return await inflightSnapshot;
+  } finally {
+    inflightSnapshot = null;
+  }
 }
 
 module.exports = { collectHardwareSnapshot };

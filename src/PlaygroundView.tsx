@@ -172,6 +172,8 @@ export default function PlaygroundView({
   const [serverModels, setServerModels] = useState<string[]>([]);
   const [selectedServerModel, setSelectedServerModel] = useState('');
   const activeIdRef = useRef('');
+  const deltaBufRef = useRef<{ id: string; content: string; reasoning: string; toolCalls: string[] } | null>(null);
+  const deltaRafRef = useRef(0);
   const benchBatchRef = useRef<{ ids: Set<string>; done: Map<string, NonNullable<ChatMessage['metrics']>>; resolve: () => void } | null>(null);
   const pendingResolveRef = useRef<((metrics: ChatMessage['metrics'] | null) => void) | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -284,21 +286,41 @@ export default function PlaygroundView({
         return;
       }
       if (event.id !== activeIdRef.current) return;
-      if (event.type === 'delta') {
-        const tcChunk = event.toolCalls?.length ? JSON.stringify(event.toolCalls) : '';
+      const flushDelta = () => {
+        deltaRafRef.current = 0;
+        const buf = deltaBufRef.current;
+        if (!buf) return;
+        deltaBufRef.current = null;
+        const tcJoined = buf.toolCalls.join('\n');
         setMessages((prev) =>
           prev.map((msg) =>
-            msg.id === event.id
+            msg.id === buf.id
               ? {
                   ...msg,
-                  content: msg.content + (event.content || ''),
-                  reasoning: (msg.reasoning || '') + (event.reasoning || ''),
-                  toolCallsText: tcChunk ? `${msg.toolCallsText ? `${msg.toolCallsText}\n` : ''}${tcChunk}` : msg.toolCallsText,
+                  content: msg.content + buf.content,
+                  reasoning: (msg.reasoning || '') + buf.reasoning,
+                  toolCallsText: tcJoined ? `${msg.toolCallsText ? `${msg.toolCallsText}\n` : ''}${tcJoined}` : msg.toolCallsText,
                 }
               : msg,
           ),
         );
+      };
+      if (event.type === 'delta') {
+        const tcChunk = event.toolCalls?.length ? JSON.stringify(event.toolCalls) : '';
+        if (!deltaBufRef.current || deltaBufRef.current.id !== event.id) {
+          deltaBufRef.current = { id: event.id, content: '', reasoning: '', toolCalls: [] };
+        }
+        if (event.content) deltaBufRef.current.content += event.content;
+        if (event.reasoning) deltaBufRef.current.reasoning += event.reasoning;
+        if (tcChunk) deltaBufRef.current.toolCalls.push(tcChunk);
+        if (!deltaRafRef.current) {
+          deltaRafRef.current = window.requestAnimationFrame(flushDelta);
+        }
       } else if (event.type === 'done') {
+        if (deltaRafRef.current) {
+          window.cancelAnimationFrame(deltaRafRef.current);
+          flushDelta();
+        }
         const metrics = {
           ttftMs: event.ttftMs || 0,
           elapsedMs: event.elapsedMs || 0,
@@ -328,23 +350,26 @@ export default function PlaygroundView({
   }, [messages]);
 
   useEffect(() => {
-    if (!messages.length) return;
-    const firstUser = messages.find((m) => m.role === 'user')?.content?.trim() || '新对话';
-    const title = firstUser.slice(0, 24) + (firstUser.length > 24 ? '…' : '');
-    setSessions((prev) => {
-      const updated: ChatSession = {
-        id: sessionId,
-        title,
-        updatedAt: Date.now(),
-        model: modelName,
-        systemPrompt,
-        messages,
-      };
-      const next = [updated, ...prev.filter((s) => s.id !== sessionId)].slice(0, 20);
-      saveSessions(next);
-      return next;
-    });
-  }, [messages, systemPrompt, sessionId, modelName]);
+    if (!messages.length || streamingId) return;
+    const timer = window.setTimeout(() => {
+      const firstUser = messages.find((m) => m.role === 'user')?.content?.trim() || '新对话';
+      const title = firstUser.slice(0, 24) + (firstUser.length > 24 ? '…' : '');
+      setSessions((prev) => {
+        const updated: ChatSession = {
+          id: sessionId,
+          title,
+          updatedAt: Date.now(),
+          model: modelName,
+          systemPrompt,
+          messages,
+        };
+        const next = [updated, ...prev.filter((s) => s.id !== sessionId)].slice(0, 20);
+        saveSessions(next);
+        return next;
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [messages, systemPrompt, sessionId, modelName, streamingId]);
 
   const startNewSession = async () => {
     if (streamingId) await abort();

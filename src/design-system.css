@@ -301,8 +301,7 @@
   max-width: 1260px;
   margin: 0 auto 18px;
   padding: 28px 0 14px;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 .s-header h1 { margin: 0; font-size: var(--text-xl); line-height: 1.2; font-weight: 700; letter-spacing: -0.025em; }
@@ -1875,7 +1874,7 @@
 .simple-app *::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 48%, transparent); }
 .simple-app button:active:not(:disabled) { transform: scale(0.985); }
 .simple-app :is(button, input, select, textarea):focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: 1px; }
-.s-model-modal { backdrop-filter: blur(5px); }
+.s-model-modal { background: rgba(9, 9, 11, 0.56); }
 @keyframes s-modal-in {
   from {
     opacity: 0;

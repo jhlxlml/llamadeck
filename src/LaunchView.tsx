@@ -190,7 +190,7 @@ export function PreflightSummary({ checks, loading, inline = false }: { checks: 
   );
 }
 
-export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, preflight, preflightLoading, onStart, onStop, onOpenWebUI, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onSaveAndRestart, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; preflight?: PreflightCheck[]; preflightLoading?: boolean; onStart?: () => void; onStop?: () => void; onOpenWebUI?: () => void; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onSaveAndRestart?: () => void; onClearEngine?: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
+export default function LaunchView({ preset, presets, dirty, engines, directories, primaryModels, draftModels, assets, state, hardware: externalHardware, preflight, preflightLoading, onStart, onStop, onOpenWebUI, onChange, onSelectPreset, onNew, onDuplicate, onDelete, onSave, onSaveAndRestart, onImport, onExport, onCreateFromCommand, onAddEngine, onAddModels }: { preset: Preset; presets: Preset[]; dirty: boolean; engines: Engine[]; directories: string[]; primaryModels: Model[]; draftModels: Model[]; assets: Asset[]; state: ServerState; hardware?: HardwareSnapshot | null; preflight?: PreflightCheck[]; preflightLoading?: boolean; onStart?: () => void; onStop?: () => void; onOpenWebUI?: () => void; onChange: (preset: Preset) => void; onSelectPreset: (preset: Preset) => void; onNew: () => void; onDuplicate: () => void; onDelete: (preset: Preset) => void; onSave: () => void; onSaveAndRestart?: () => void; onClearEngine?: () => void; onImport: () => void; onExport: () => void; onCreateFromCommand?: (next: Preset) => void; onAddEngine?: () => void; onAddModels?: () => void }) {
   const { t } = useI18n();
   const [lowerTab, setLowerTab] = useState<'params' | 'command' | 'both'>('both');
   const [cmdModalOpen, setCmdModalOpen] = useState(false);
@@ -208,23 +208,25 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
   const [devices, setDevices] = useState<{ id: string; label: string }[]>([]);
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [devicesError, setDevicesError] = useState('');
-  const [hardware, setHardware] = useState<HardwareSnapshot | null>(null);
+  const [localHardware, setLocalHardware] = useState<HardwareSnapshot | null>(null);
+  const hardware = externalHardware !== undefined ? externalHardware : localHardware;
   const [tuneNote, setTuneNote] = useState('');
 
   useEffect(() => {
+    if (externalHardware !== undefined) return;
     let active = true;
     if (typeof window.llama?.systemMonitor === 'function') {
       window.llama
         .systemMonitor()
         .then((snap) => {
-          if (active) setHardware(snap);
+          if (active) setLocalHardware(snap);
         })
         .catch(() => {});
     }
     return () => {
       active = false;
     };
-  }, []);
+  }, [externalHardware]);
 
   useEffect(() => {
     setTuneNote('');

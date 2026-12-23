@@ -70,7 +70,21 @@ function workerRequest(file, workerData) {
   });
 }
 function scanInWorker(mode, directories, favorites = [], recentModels = []) { return workerRequest('model-scan-worker.cjs', { mode, directories, favorites, recentModels }); }
-function inspectAsync(directory) { return workerRequest('engine-worker.cjs', { directory }); }
+const engineInspectCache = new Map();
+function inspectAsync(directory, force = false) {
+  const key = String(directory || '').trim().toLowerCase();
+  const cached = !force && key ? engineInspectCache.get(key) : null;
+  if (cached && Date.now() - cached.at < 30000) return cached.promise;
+  const promise = workerRequest('engine-worker.cjs', { directory }).catch(err => {
+    engineInspectCache.delete(key);
+    throw err;
+  });
+  if (key) {
+    engineInspectCache.set(key, { at: Date.now(), promise });
+    if (engineInspectCache.size > 16) engineInspectCache.delete(engineInspectCache.keys().next().value);
+  }
+  return promise;
+}
 function execute(executable, args, timeout = 8000) {
   return new Promise((resolve, reject) => execFile(executable, args, { windowsHide: true, timeout, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
     if (error) reject(Error(`${path.basename(executable)} 自检失败：${error.message}\n${stderr || stdout || ''}`));
