@@ -462,8 +462,6 @@ export default function LaunchView({ preset, presets, dirty, engines, directorie
             />
             <div className="s-quick-chips">
               {[
-                [8192, '8K'],
-                [16384, '16K'],
                 [32768, '32K'],
                 [65536, '64K'],
                 [131072, '128K'],
