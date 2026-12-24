@@ -363,10 +363,19 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  padding: 0 clamp(20px, 3vw, 36px) 36px;
+  padding: 0 clamp(20px, 3vw, 36px) 32px;
   scrollbar-gutter: stable;
 }
-.s-main > :not(.s-header, .s-model-modal) { max-width: 1260px; margin-left: auto; margin-right: auto; }
+.s-window-dragbar {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  height: 32px;
+  margin: 0 calc(-1 * clamp(20px, 3vw, 36px)) 6px;
+  -webkit-app-region: drag;
+  pointer-events: none;
+}
+.s-main > :not(.s-window-dragbar, .s-model-modal) { max-width: 1260px; margin-left: auto; margin-right: auto; }
 .s-page-stage { animation: s-stage-in 0.18s cubic-bezier(0.22, 1, 0.36, 1); }
 @keyframes s-stage-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .s-header {
@@ -2148,8 +2157,9 @@
 .s-eval-item small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Immersive Two-Column Playground (Scheme A: Single Top Bar + Right Collapsible Inspector) */
-.s-main.s-main-immersive { padding: 34px 16px 14px; overflow: hidden; }
-.s-main.s-main-immersive > .s-page-stage { max-width: 1440px; height: 100%; margin: 0 auto; }
+.s-main.s-main-immersive { padding: 0 16px 14px; overflow: hidden; display: flex; flex-direction: column; }
+.s-main.s-main-immersive .s-window-dragbar { flex-shrink: 0; margin: 0 -16px 4px; }
+.s-main.s-main-immersive > .s-page-stage { width: 100%; max-width: 1440px; flex: 1; min-height: 0; margin: 0 auto; }
 .s-main.s-main-immersive .s-chat-shell { height: 100%; min-height: 0; padding: 12px 14px; gap: 10px; }
 .s-main.s-main-immersive .s-chat-offline { height: 100%; justify-content: center; align-items: center; padding: 36px 24px; }
 .s-chat-offline-meta { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 2px 0 6px; }
