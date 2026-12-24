@@ -1,7 +1,13 @@
 # Design System: LlamaDeck — Architectural Local AI Workstation
 
 ## 1. Visual Theme & Atmosphere
-A restrained, precision-engineered desktop workstation inspired by modern industrial hardware and architectural studios. Density is calibrated at **Daily App Balanced (6/10)** with clean spatial hierarchy, crisp 1px hairline boundaries, and zero visual clutter. Every view has a clear primary focal point, generous breathing room (`20px` card padding, `16px` stage rhythm), and quiet neutral surfaces that let real runtime telemetry, models, and conversations take center stage.
+A restrained **Frosted Glassmorphism (Mica Studio)** desktop workstation inspired by macOS Sonoma, Windows 11 Mica, and Raycast. Density is calibrated at **Daily App Balanced (6/10)** across a **4-layer translucent depth stack**:
+1. **Layer 0 · Ambient Mesh Canvas** — Soft dual-point radial ambient wash calibrated to each of the 5 themes (`teal` 青岚, `blue` 晴空, `amber` 暖砂, `violet` 暮紫, `rose` 绯樱).
+2. **Layer 1 · Frosted Navigation Rail & Sticky Header** — `blur(18px) saturate(155%)` translucent surfaces with hairline structural edges.
+3. **Layer 2 · Thick Frosted Cards** — High-readability translucent panels (`74%` Light / `64%` Dark) with `1px` specular top-edge glass highlights (`inset 0 1px 0 var(--glass-highlight)`) and diffused depth shadows.
+4. **Layer 3 · Crystal Floating Overlays** — Heavy frosted popovers, modals, and command palette (`blur(24px) saturate(175%)`) with dimmed blurred scrims.
+
+Hardware-accelerated GPU compositing is enabled by default in Electron (with automatic software fallback under `--disable-gpu` or headless smoke tests).
 
 ## 2. Color Palette & Roles
 Strict pure **Zinc Neutral** foundation — zero warm/cool gray drift, zero pure black (`#000000`), and zero AI purple/neon gradients.

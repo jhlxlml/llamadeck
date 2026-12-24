@@ -1,7 +1,7 @@
 {
   "name": "llama-deck",
   "private": true,
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "Portable Windows GUI launcher for llama.cpp",
   "author": "LlamaDeck",
   "type": "module",

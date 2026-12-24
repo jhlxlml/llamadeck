@@ -35,7 +35,9 @@ const smokeTest = devSmokeTest || process.argv.includes('--smoke-test');
 const dataRoot = smokeTest ? fs.mkdtempSync(path.join(os.tmpdir(), 'llamadeck-smoke-')) : portableRoot({ packaged: app.isPackaged, executable: process.execPath, appPath: app.getAppPath() });
 const root = () => dataRoot;
 const store = createConfigStore(dataRoot);
-app.disableHardwareAcceleration();
+if (smokeTest || process.argv.includes('--disable-gpu')) {
+  app.disableHardwareAcceleration();
+}
 // app.getAppPath() points inside app.asar in a packaged build, which is read-only.
 // Keep Electron's profile beside the portable EXE with the rest of its user data.
 const profile = path.join(root(), 'electron-profile');
