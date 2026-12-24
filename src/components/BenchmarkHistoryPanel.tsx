@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import type { BenchmarkRecord } from '../types';
+import UiIcon from '../UiIcon';
+import { toastStore } from '../toast-store';
 
 export default function BenchmarkHistoryPanel({
   history,
@@ -7,17 +10,42 @@ export default function BenchmarkHistoryPanel({
   history: BenchmarkRecord[];
   onClear: () => void;
 }) {
+  const [copied, setCopied] = useState(false);
   if (!history.length) return null;
   const rows = history.slice(0, 6);
   const maxTps = Math.max(1, ...rows.map((r) => r.avgTps || 0));
+
+  const copyTable = async () => {
+    const lines = [
+      '| 时间 | 模型 | 上下文 / GPU | 平均 TTFT | 平均速度 |',
+      '| --- | --- | --- | --- | --- |',
+      ...history.slice(0, 12).map(
+        (r) => `| ${new Date(r.createdAt).toLocaleTimeString()} | ${r.model} | ${r.contextSize} / ${r.gpuLayers} | ${r.avgTtftMs} ms | **${r.avgTps} tok/s** |`,
+      ),
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(lines);
+      setCopied(true);
+      toastStore.push('已复制测速对比 Markdown 表格。', 'success');
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      toastStore.push('复制失败，请检查系统剪贴板权限。', 'error');
+    }
+  };
 
   return (
     <div className="s-bench-history">
       <div className="s-bench-history-head">
         <strong>历史测速对比</strong>
-        <button type="button" onClick={onClear}>
-          清空记录
-        </button>
+        <div className="s-settings-buttons">
+          <button type="button" className={copied ? 'is-copied' : ''} onClick={() => void copyTable()}>
+            <UiIcon name={copied ? 'check' : 'copy'} size={13} />
+            {copied ? '已复制' : '复制对比表'}
+          </button>
+          <button type="button" onClick={onClear}>
+            清空记录
+          </button>
+        </div>
       </div>
       <div className="s-bench-bars" aria-label="测速对比柱状图">
         {rows.map((row) => (

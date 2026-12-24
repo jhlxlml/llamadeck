@@ -733,6 +733,41 @@ export default function PlaygroundView({
     setBenchmarkResult(null);
   };
 
+  const copyEvalReport = async () => {
+    if (!evalReport) return;
+    const lines = [
+      `### ${evalReport.model} 综合能力评测报告`,
+      `- **得分**：${evalReport.passed} / ${evalReport.total} 通过（${evalReport.score} 分）`,
+      `- **速度**：平均 TTFT ${evalReport.avgTtftMs} ms · ${evalReport.avgTps} tok/s`,
+      `- **配置**：ctx=${(state.preset || preset).contextSize}, gpuLayers=${(state.preset || preset).gpuLayers}, Temp=${temperature}, Top-P=${topP}`,
+      '',
+      '| 维度 | 测题 | 结果 | 说明 | 速度 |',
+      '| --- | --- | --- | --- | --- |',
+      ...evalReport.results.map(
+        (r) => `| ${r.dimension} | ${r.title} | ${r.pass ? '通过' : '未通过'} | ${r.detail} | ${r.tps} tok/s (${r.ttftMs}ms) |`,
+      ),
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(lines);
+      toastStore.push('已复制综合能力评测报告（Markdown）。', 'success');
+    } catch {
+      toastStore.push('复制失败，请检查系统剪贴板权限。', 'error');
+    }
+  };
+
+  const copyBenchmarkSummary = async () => {
+    if (!benchmarkResult) return;
+    const modeLabel = benchmarkResult.concurrency && benchmarkResult.concurrency > 1 ? `${benchmarkResult.concurrency}× 并发压测` : `${benchmarkResult.rounds} 轮顺序测速`;
+    const speedLabel = benchmarkResult.concurrency && benchmarkResult.concurrency > 1 ? '总吞吐' : '平均速度';
+    const text = `[LlamaDeck 测速] ${modelName} | ${modeLabel} | 平均 TTFT: ${benchmarkResult.avgTtftMs} ms | ${speedLabel}: ${benchmarkResult.avgTps} tok/s | 总耗时: ${benchmarkResult.totalElapsedSec}s | ctx=${(state.preset || preset).contextSize}, gpuLayers=${(state.preset || preset).gpuLayers}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toastStore.push('已复制测速结果。', 'success');
+    } catch {
+      toastStore.push('复制失败，请检查系统剪贴板权限。', 'error');
+    }
+  };
+
   const copyReply = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -1033,6 +1068,11 @@ export default function PlaygroundView({
                       <span>T</span>
                       <input type="number" step="0.1" min="0" max="2" value={pane.temp} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) pane.setTemp(v); }} />
                     </label>
+                    {pane.res.content && (
+                      <button type="button" className="s-icon-btn-sm" title={`复制${pane.label}结果`} aria-label={`复制${pane.label}结果`} onClick={() => void copyReply(pane.res.content)}>
+                        <UiIcon name="copy" size={13} />
+                      </button>
+                    )}
                   </div>
                   <div className="s-arena-body">
                     {pane.res.content ? <MarkdownView text={pane.res.content} /> : <span className="s-arena-placeholder">{arenaRunning ? '生成中…' : '输入下方提示词开始并行对比'}</span>}
@@ -1183,9 +1223,15 @@ export default function PlaygroundView({
               </span>
               <small>平均 TTFT {evalReport.avgTtftMs} ms · {evalReport.avgTps} tok/s</small>
             </div>
-            <button type="button" className="s-close" aria-label="关闭报告" onClick={() => setEvalReport(null)}>
-              <UiIcon name="close" size={14} />
-            </button>
+            <div className="s-settings-buttons">
+              <button type="button" onClick={() => void copyEvalReport()}>
+                <UiIcon name="copy" size={13} />
+                复制报告
+              </button>
+              <button type="button" className="s-close" aria-label="关闭报告" onClick={() => setEvalReport(null)}>
+                <UiIcon name="close" size={14} />
+              </button>
+            </div>
           </div>
           <div className="s-eval-grid">
             {evalReport.results.map((r) => (
@@ -1204,13 +1250,16 @@ export default function PlaygroundView({
       {benchmarkResult && (
         <div className="s-bench-summary" role="status">
           <UiIcon name="sparkles" size={15} />
-          <span>
+          <span style={{ flex: 1 }}>
             {benchmarkResult.concurrency && benchmarkResult.concurrency > 1
               ? `完成 ${benchmarkResult.concurrency}× 并发压测：平均首字延迟 `
               : `完成 ${benchmarkResult.rounds} 轮测速：平均首字延迟 `}
             <strong>{benchmarkResult.avgTtftMs} ms</strong> · {benchmarkResult.concurrency && benchmarkResult.concurrency > 1 ? '总吞吐 ' : '平均生成速度 '}
             <strong>{benchmarkResult.avgTps} tok/s</strong> · 总耗时 {benchmarkResult.totalElapsedSec}s
           </span>
+          <button type="button" className="s-icon-btn-sm" title="复制测速结果" aria-label="复制测速结果" onClick={() => void copyBenchmarkSummary()}>
+            <UiIcon name="copy" size={13} />
+          </button>
         </div>
       )}
 
