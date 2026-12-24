@@ -153,7 +153,7 @@ export default function PlaygroundView({
   const [systemPrompt, setSystemPrompt] = useState(() => loadSessions()[0]?.systemPrompt || '');
   const [temperature, setTemperature] = useState(() => preset.temperature ?? 0.7);
   const [topP, setTopP] = useState(0.95);
-  const [maxTokens, setMaxTokens] = useState(512);
+  const [maxTokens, setMaxTokens] = useState(4096);
   const [evalRunning, setEvalRunning] = useState(false);
   const [evalReport, setEvalReport] = useState<EvalSuiteReport | null>(null);
   const [input, setInput] = useState('');
@@ -466,6 +466,7 @@ export default function PlaygroundView({
     imageUrl: string,
     baseHistory: ChatMessage[],
     doc?: { name: string; content: string } | null,
+    overrideMaxTokens?: number,
   ) => {
     if (state.status !== 'ready' || typeof window.llama?.chatStart !== 'function') return null;
     let docLabel: string | undefined;
@@ -532,13 +533,14 @@ export default function PlaygroundView({
     return new Promise<ChatMessage['metrics'] | null>(async (resolve) => {
       pendingResolveRef.current = resolve;
       try {
+        const effectiveMax = overrideMaxTokens ?? maxTokens;
         await window.llama.chatStart!({
           id: assistantId,
           model: modelName,
           messages: payloadMessages,
           temperature,
           topP,
-          maxTokens: maxTokens > 0 ? maxTokens : undefined,
+          maxTokens: effectiveMax > 0 ? effectiveMax : undefined,
           responseFormat,
           tools,
           ...(thinkingMode !== 'auto' ? { enableThinking: thinkingMode === 'on' } : {}),
@@ -652,10 +654,12 @@ export default function PlaygroundView({
     setBenchmarkResult(null);
     const results: EvalCaseResult[] = [];
     for (const item of EVAL_CASES) {
-      const metrics = await runTurn(item.prompt, '', []);
+      const metrics = await runTurn(item.prompt, '', [], null, Math.max(2048, maxTokens));
       if (!metrics) break;
       const answer = activeTextRef.current.trim();
-      const graded = item.grade(answer);
+      const graded = answer
+        ? item.grade(answer)
+        : { pass: false, detail: '思考耗尽 Max Tokens 未输出正文（可调大 Max 或切「直答」）' };
       results.push({
         id: item.id,
         dimension: item.dimension,
@@ -1278,7 +1282,7 @@ export default function PlaygroundView({
             )}
             {msg.imageUrl && <img className="s-chat-image" src={msg.imageUrl} alt="已附加图片" />}
             {msg.reasoning && (
-              <details className="s-chat-reasoning">
+              <details className="s-chat-reasoning" open={!msg.content && streamingId !== msg.id}>
                 <summary>思考过程</summary>
                 <pre>{msg.reasoning}</pre>
               </details>
@@ -1287,7 +1291,14 @@ export default function PlaygroundView({
               {msg.role === 'assistant' && msg.content ? (
                 <MarkdownView text={msg.content} />
               ) : (
-                msg.content || (streamingId === msg.id ? '生成中…' : '')
+                msg.content ||
+                (streamingId === msg.id
+                  ? msg.reasoning
+                    ? '深度思考中…'
+                    : '生成中…'
+                  : msg.reasoning && !msg.error
+                    ? `（已达 Max Tokens 上限，思考未完成导致未输出正文；可调大上方 Max 或切换「直答」模式重试）`
+                    : '')
               )}
             </div>
             {msg.toolCallsText && (
