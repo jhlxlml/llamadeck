@@ -32,9 +32,15 @@
   --warning-soft: color-mix(in srgb, var(--warning) 10%, rgba(255, 255, 255, 0.74));
   --error-soft: color-mix(in srgb, var(--error) 9%, rgba(255, 255, 255, 0.74));
   --focus-ring: color-mix(in srgb, var(--accent) 22%, transparent);
-  --code-bg: rgba(20, 23, 24, 0.92);
-  --code-border: rgba(255, 255, 255, 0.09);
-  --code-text: #e4e7e7;
+  --code-bg: color-mix(in srgb, var(--accent) 4%, #f4f6f7);
+  --code-head-bg: color-mix(in srgb, var(--accent) 7%, #edf0f2);
+  --code-border: var(--line);
+  --code-text: #22292a;
+  --code-muted: var(--muted);
+  --code-btn-bg: var(--panel);
+  --code-btn-hover: var(--panel-hover);
+  --code-btn-border: var(--line);
+  --code-btn-text: var(--text-secondary);
   --radius-lg: 18px;
   --radius: 15px;
   --radius-md: 11px;
@@ -134,7 +140,14 @@
   --error-ink: #e57e7e;
   --danger: #e57e92;
   --code-bg: rgba(11, 13, 13, 0.88);
+  --code-head-bg: rgba(255, 255, 255, 0.03);
   --code-border: rgba(255, 255, 255, 0.085);
+  --code-text: #e4e7e7;
+  --code-muted: #94a3b8;
+  --code-btn-bg: rgba(255, 255, 255, 0.06);
+  --code-btn-hover: rgba(255, 255, 255, 0.12);
+  --code-btn-border: rgba(255, 255, 255, 0.12);
+  --code-btn-text: #e2e8f0;
   --shadow-sm: 0 2px 5px rgba(0, 0, 0, 0.24), inset 0 1px 0 var(--glass-highlight);
   --shadow: 0 8px 26px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 var(--glass-highlight);
   --shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 1px 0 var(--glass-highlight);
@@ -1170,29 +1183,29 @@
   gap: 10px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--code-border);
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--code-head-bg);
 }
-.s-console-head .s-section-title { margin: 0; color: #f1f5f9; }
+.s-console-head .s-section-title { margin: 0; color: var(--code-text); }
 .s-log-filters { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .s-console-head :is(input, select) {
   min-height: 30px;
   height: 30px;
   padding: 4px 9px;
   font-size: 12px;
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.05);
-  color: #e2e8f0;
+  border-color: var(--code-btn-border);
+  background: var(--code-btn-bg);
+  color: var(--code-text);
 }
 .s-console-head input { width: 170px; }
 .s-console-head select { width: auto; }
 .s-log-actions { display: flex; align-items: center; gap: 6px; }
-.simple-app .s-console-head button { min-height: 30px; padding: 4px 10px; font-size: 12px; border-color: rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.06); color: #e2e8f0; }
-.simple-app .s-console-head button:hover { background: rgba(255, 255, 255, 0.12); }
+.simple-app .s-console-head button { min-height: 30px; padding: 4px 10px; font-size: 12px; border-color: var(--code-btn-border); background: var(--code-btn-bg); color: var(--code-btn-text); }
+.simple-app .s-console-head button:hover { background: var(--code-btn-hover); color: var(--code-text); }
 .s-console pre { margin: 0; padding: 14px 16px; height: 360px; overflow: auto; font-size: 12px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
-.s-log.error { color: #fca5a5; }
-.s-log.warning { color: #fcd34d; }
-.s-log.success { color: #6ee7b7; }
-.s-log.debug { color: #64748b; }
+.s-log.error { color: var(--error-ink); }
+.s-log.warning { color: var(--warning-ink); }
+.s-log.success { color: var(--success-ink); }
+.s-log.debug { color: var(--code-muted); }
 /* ============================================================================
    Chat Playground Studio
    ============================================================================ */
@@ -1816,11 +1829,12 @@
   justify-content: space-between;
   padding: 5px 10px;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--code-muted);
   border-bottom: 1px solid var(--code-border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--code-head-bg);
 }
-.simple-app .s-md-code-head button { min-height: 24px; padding: 2px 8px; font-size: 11px; border-color: rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); color: #e2e8f0; }
+.simple-app .s-md-code-head button { min-height: 24px; padding: 2px 8px; font-size: 11px; border-color: var(--code-btn-border); background: var(--code-btn-bg); color: var(--code-btn-text); }
+.simple-app .s-md-code-head button:hover { background: var(--code-btn-hover); color: var(--code-text); }
 .s-md-code pre { margin: 0; padding: 10px 12px; overflow-x: auto; font-size: 12px; line-height: 1.55; }
 .s-router-model-select { width: auto; max-width: 260px; min-height: 30px; height: 30px; padding: 2px 8px; font-size: 12.5px; }
 .s-bench-history { padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-muted); display: flex; flex-direction: column; gap: 8px; }
