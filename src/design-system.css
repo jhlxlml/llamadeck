@@ -1247,7 +1247,10 @@
    Settings Bento View
    ============================================================================ */
 .s-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--section-gap); align-items: stretch; }
-.s-theme-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.s-theme-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 1120px) {
+  .s-theme-options { grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); }
+}
 .simple-app .s-theme-option { min-height: 40px; padding: 6px 12px; border-radius: 10px; background: var(--panel-muted); font-size: 12.5px; }
 .simple-app .s-theme-option.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); color: var(--accent-ink); }
 .s-theme-swatch {
@@ -1681,7 +1684,7 @@
 .s-settings-shell { display: grid; grid-template-columns: 204px minmax(0, 1fr); gap: var(--section-gap); align-items: start; }
 .s-settings-nav {
   position: sticky;
-  top: 94px;
+  top: 38px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1712,13 +1715,14 @@
 .s-settings-section { display: flex; flex-direction: column; gap: 14px; }
 .s-settings-head .s-section-title { margin-bottom: 4px; }
 .s-settings-head p, .s-settings-desc { margin: 0; font-size: var(--text-sm); color: var(--muted); }
+.s-settings-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .s-setting-list { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
 .s-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .s-setting-row:last-child { border-bottom: 0; padding-bottom: 2px; }
 .s-setting-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .s-setting-row-text strong { font-size: var(--text-sm); font-weight: 600; color: var(--text); }
-.s-setting-row-text small { font-size: 12px; color: var(--muted); }
-.s-setting-row select { width: auto; min-width: 160px; max-width: 260px; min-height: var(--h-sm); height: var(--h-sm); padding: 0 10px; font-size: var(--text-xs); }
+.s-setting-row-text small { font-size: 12px; color: var(--muted); line-height: 1.45; }
+.s-setting-row select { width: 212px; flex-shrink: 0; min-height: var(--h-sm); height: var(--h-sm); padding: 0 10px; font-size: var(--text-xs); }
 /* About & App Updates */
 .s-about-hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
 .s-about-brand { display: flex; align-items: center; gap: 14px; }
@@ -2087,13 +2091,13 @@
 .simple-app .s-model-quicklaunch:hover { background: var(--accent); color: #fff; }
 .s-row.is-active-engine { border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); background: var(--accent-soft); }
 .s-engine-active-badge { display: inline-flex; align-items: center; margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--success-soft); color: var(--success-ink); border: 1px solid color-mix(in srgb, var(--success) 32%, var(--line)); vertical-align: middle; }
-.simple-app .s-theme-option { justify-content: flex-start; min-height: 52px; padding: 8px 11px; gap: 10px; border-radius: 10px; background: var(--panel-muted); text-align: left; }
+.simple-app .s-theme-option { width: 100%; min-width: 0; justify-content: flex-start; min-height: 52px; padding: 8px 10px; gap: 9px; border-radius: 10px; background: var(--panel-muted); text-align: left; }
 .simple-app .s-theme-option.active { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
-.s-theme-preview { display: inline-flex; align-items: center; justify-content: flex-end; width: 32px; height: 26px; padding: 4px; border-radius: 7px; border: 1px solid var(--line-strong); flex-shrink: 0; }
+.s-theme-preview { display: inline-flex; align-items: center; justify-content: flex-end; width: 30px; height: 24px; padding: 3px; border-radius: 7px; border: 1px solid var(--line-strong); flex-shrink: 0; }
 .s-theme-preview > i { display: block; width: 10px; height: 100%; border-radius: 4px; }
 .s-theme-meta, .s-theme-option > span { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
-.s-theme-meta b, .s-theme-option > span b { font-size: 12.5px; color: var(--text); }
-.s-theme-meta small, .s-theme-option > span small { font-size: 11px; font-weight: 500; color: var(--muted); }
+.s-theme-meta b, .s-theme-option > span b { font-size: 12.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-theme-meta small, .s-theme-option > span small { font-size: 11px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .simple-app .s-endpoint-link { min-height: 22px; height: 22px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--accent-ink); font-size: 12px; font-weight: 600; max-width: 240px; }
 .simple-app .s-endpoint-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .simple-app .s-endpoint-link:hover { background: var(--accent-soft); }

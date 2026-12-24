@@ -55,11 +55,14 @@ function SettingToggleRow({
   checked: boolean;
   onChange: (next: boolean) => void;
 }) {
+  const split = !desc ? title.match(/^(.+?)\s*[（(](.+)[）)]$/) : null;
+  const mainTitle = split ? split[1].trim() : title;
+  const subDesc = desc ?? (split ? split[2].trim() : undefined);
   return (
     <div className="s-setting-row">
       <div className="s-setting-row-text">
-        <strong>{title}</strong>
-        {desc && <small>{desc}</small>}
+        <strong>{mainTitle}</strong>
+        {subDesc && <small>{subDesc}</small>}
       </div>
       <label className="s-param-switch">
         <input type="checkbox" aria-label={title} checked={checked} onChange={(event) => onChange(event.target.checked)} />
@@ -238,25 +241,33 @@ export default function SettingsView({
         {tab === 'general' && (
           <>
             <section className="s-card s-settings-section">
-              <div className="s-settings-head">
-                <h2 className="s-section-title"><UiIcon name="palette" />{t.settings.appearanceTitle}</h2>
-                <p>{t.settings.appearanceDesc}</p>
+              <div className="s-settings-head s-settings-head-row">
+                <div>
+                  <h2 className="s-section-title"><UiIcon name="palette" />{t.settings.appearanceTitle}</h2>
+                  <p>{t.settings.appearanceDesc}</p>
+                </div>
+                <div className="s-mode-switch" role="group" aria-label={t.settings.darkMode}>
+                  <button
+                    type="button"
+                    className={theme === 'light' ? 'active' : ''}
+                    aria-pressed={theme === 'light'}
+                    onClick={() => { if (theme !== 'light') onThemeToggle(); }}
+                  >
+                    <UiIcon name="sun" size={13} />
+                    <span>{t.settings.lightMode}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={theme === 'dark' ? 'active' : ''}
+                    aria-pressed={theme === 'dark'}
+                    onClick={() => { if (theme !== 'dark') onThemeToggle(); }}
+                  >
+                    <UiIcon name="moon" size={13} />
+                    <span>{t.settings.darkMode}</span>
+                  </button>
+                </div>
               </div>
               <div className="s-theme-options">
-                <button
-                  type="button"
-                  className={`s-theme-option s-theme-mode-option ${theme === 'dark' ? 'active' : ''}`}
-                  style={{ '--theme-accent': 'var(--accent)', '--theme-soft': 'var(--accent-soft)' } as React.CSSProperties}
-                  onClick={onThemeToggle}
-                  aria-pressed={theme === 'dark'}
-                  title={t.settings.darkMode}
-                >
-                  <UiIcon name={theme === 'light' ? 'sun' : 'moon'} size={15} />
-                  <span>
-                    <b>{theme === 'light' ? t.settings.lightMode : t.settings.darkMode}</b>
-                    <small>{theme === 'light' ? '切换深色' : '切换浅色'}</small>
-                  </span>
-                </button>
                 {colors.map((item) => {
                   const previewBg = theme === 'dark' ? item.darkBg : item.lightBg;
                   const previewAccent = theme === 'dark' ? item.darkAccent : item.accent;
