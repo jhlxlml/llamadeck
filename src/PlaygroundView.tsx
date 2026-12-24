@@ -807,17 +807,23 @@ export default function PlaygroundView({
   };
 
   if (state.status !== 'ready') {
+    const targetShort = (preset.modelPath?.split(/[\\/]/).pop() || preset.name || '未选模型').replace(/\.gguf$/i, '');
     return (
       <section className="s-card s-chat-offline">
         <div className="s-chat-offline-icon"><UiIcon name="message" size={24} /></div>
         <h2>{t.chat.offlineTitle}</h2>
         <p>{t.chat.offlineDesc}</p>
+        <div className="s-chat-offline-meta">
+          <span className="s-tag"><UiIcon name="cube" size={12} />{targetShort}</span>
+          <span className="s-tag">:{preset.port || 8080}</span>
+          <span className="s-tag">ctx {(preset.contextSize || 4096).toLocaleString()}</span>
+        </div>
         <div className="s-settings-buttons">
-          <button className="primary" onClick={onStart}>
+          <button type="button" className="primary" onClick={onStart}>
             <UiIcon name="play" size={14} />
             {t.chat.startNow}
           </button>
-          <button onClick={onGoLaunch}>{t.chat.goLaunch}</button>
+          <button type="button" onClick={onGoLaunch}>{t.chat.goLaunch}</button>
         </div>
       </section>
     );
