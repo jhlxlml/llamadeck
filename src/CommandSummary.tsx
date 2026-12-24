@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { applyCommand, commandFor } from './command-model';
 import type { Preset } from './types';
 import UiIcon from './UiIcon';
@@ -16,6 +16,14 @@ export default function CommandSummary({ preset, executable = 'llama-server.exe'
   const [shell, setShell] = useState<'cmd' | 'powershell'>(() => commandDrafts.get(preset.id)?.shell || 'cmd');
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(132, el.scrollHeight + 4)}px`;
+  }, [command]);
 
   const switchShell = (next: 'cmd' | 'powershell') => {
     if (next === shell) return;
@@ -107,7 +115,7 @@ export default function CommandSummary({ preset, executable = 'llama-server.exe'
         </button>
       </div>
     </div>
-    <textarea spellCheck={false} value={command} aria-invalid={Boolean(error)} onChange={(event) => { const value = event.target.value; setCommand(value); try { commandDrafts.set(preset.id, { base: commandFor(preset, shell, displayExecutable), value, shell, stale: commandDrafts.get(preset.id)?.stale }); } catch {} if (error) setError(''); }} />
+    <textarea ref={textareaRef} rows={Math.max(5, command.split(/\r?\n/).length + 1)} spellCheck={false} value={command} aria-invalid={Boolean(error)} onChange={(event) => { const value = event.target.value; setCommand(value); try { commandDrafts.set(preset.id, { base: commandFor(preset, shell, displayExecutable), value, shell, stale: commandDrafts.get(preset.id)?.stale }); } catch {} if (error) setError(''); }} />
     {cachedDraft && cachedDraft.base !== cachedDraft.value && <p className="s-command-error" role="status">{t.command.pendingNotice}</p>}
     {cachedDraft?.stale && <p className="s-command-error" role="status">{t.command.staleNotice}</p>}
     {error && <p className="s-command-error" role="alert">{error}</p>}
