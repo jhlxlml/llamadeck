@@ -1736,6 +1736,21 @@
 .s-setting-row-text strong { font-size: var(--text-sm); font-weight: 600; color: var(--text); }
 .s-setting-row-text small { font-size: 12px; color: var(--muted); line-height: 1.45; }
 .s-setting-row select { width: 212px; flex-shrink: 0; min-height: var(--h-sm); height: var(--h-sm); padding: 0 10px; font-size: var(--text-xs); }
+/* Storage Usage & Cleanup */
+.s-storage-overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.s-storage-metric { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-muted); }
+.s-storage-metric span { font-size: 12px; color: var(--muted); }
+.s-storage-metric strong { font-size: 20px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.s-storage-metric small { font-size: 11.5px; color: var(--muted); }
+.s-storage-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--panel-muted); border: 1px solid var(--line); gap: 2px; }
+.s-storage-bar > span { display: block; height: 100%; border-radius: 999px; transition: width 200ms var(--ease); }
+.s-storage-notice { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--success) 30%, var(--line)); background: var(--success-soft); color: var(--success-ink); font-size: 12.5px; font-weight: 500; }
+.s-storage-row-info { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.s-storage-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.s-storage-count { margin-left: 6px; font-size: 11px; font-weight: 500; color: var(--muted); }
+.s-storage-row-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.s-storage-size { font-size: 12.5px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; min-width: 68px; text-align: right; }
+.simple-app .s-storage-clean-btn { min-height: 28px; height: 28px; padding: 0 11px; font-size: 12px; }
 /* About & App Updates */
 .s-about-hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
 .s-about-brand { display: flex; align-items: center; gap: 14px; }

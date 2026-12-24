@@ -1,4 +1,4 @@
-import type { AppInfo, AppUpdateInfo, Asset, BenchmarkRecord, Diagnostic, Engine, HardwareSnapshot, InstancePoolSnapshot, Model, ModelCheckResult, ModelDownloadProgress, OnlineModelFile, OnlineModelRepo, OnlineModelSource, ParameterDefinition, Preset, PreflightCheck, ServerSlot, ServerState, Settings, SystemStats } from './types';
+import type { AppInfo, AppUpdateInfo, Asset, BenchmarkRecord, Diagnostic, Engine, HardwareSnapshot, InstancePoolSnapshot, Model, ModelCheckResult, ModelDownloadProgress, OnlineModelFile, OnlineModelRepo, OnlineModelSource, ParameterDefinition, Preset, PreflightCheck, ServerSlot, ServerState, Settings, StorageCategoryId, StorageCleanResult, StorageReport, SystemStats } from './types';
 
 declare global {
   interface Window {
@@ -66,6 +66,8 @@ declare global {
       downloadAppUpdate?: (input: { name: string; url: string }) => Promise<{ path: string }>;
       onAppUpdateProgress?: (callback: (payload: { percent: number; received: number; total: number }) => void) => () => void;
       openDataDir?: () => Promise<string>;
+      inspectStorage?: () => Promise<StorageReport>;
+      cleanStorage?: (targets: StorageCategoryId[]) => Promise<StorageCleanResult>;
       openExternalUrl?: (url: string) => Promise<void>;
       onChatEvent?: (callback: (payload: { id: string; type: 'delta' | 'done' | 'error'; content?: string; reasoning?: string; toolCalls?: unknown[]; message?: string; ttftMs?: number; elapsedMs?: number; completionTokens?: number; tps?: number }) => void) => () => void;
       openWebUI: () => Promise<string>;

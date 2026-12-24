@@ -27,3 +27,7 @@ export type OnlineModelFile = { path:string; filename:string; quant:string; size
 export type ModelDownloadProgress = { id:string; repoId:string; filename:string; receivedBytes:number; totalBytes:number; speedBps:number; percent:number; status:'downloading'|'done'|'error' };
 export type AppInfo = { name:string; version:string; electron:string; chrome:string; node:string; platform:string; packaged:boolean; dataRoot:string; repoUrl:string; releasesUrl:string };
 export type AppUpdateInfo = { currentVersion:string; latestVersion:string; tag?:string; hasUpdate:boolean; noReleaseYet?:boolean; url:string; publishedAt:string; notes:string; assetName?:string; assetUrl?:string; assetSizeMB?:number };
+export type StorageCategoryId = 'cache' | 'logs' | 'updates' | 'partFiles' | 'benchmarks' | 'backups' | 'engines' | 'config';
+export type StorageCategoryItem = { id: StorageCategoryId; bytes: number; files: number; cleanable: boolean; color: string };
+export type StorageReport = { dataRoot: string; scannedAt: number; totalBytes: number; cleanableBytes: number; items: StorageCategoryItem[]; modelsSummary: { bytes: number; files: number; dirCount: number } };
+export type StorageCleanResult = { cleanedTargets: StorageCategoryId[]; removedCount: number; freedBytes: number; report: StorageReport };

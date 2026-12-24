@@ -68,4 +68,14 @@ describe('SettingsView Studio layout & About panel', () => {
     expect(html).toContain('打开便携数据目录');
     expect(html).toContain('运行时与环境');
   });
+
+  it('renders Data & Backup panel with storage usage viewer and cleanup actions', () => {
+    const html = renderSettings('data');
+    expect(html).toContain('空间占用与清理');
+    expect(html).toContain('一键清理可清理项');
+    expect(html).toContain('界面与渲染缓存');
+    expect(html).toContain('运行日志');
+    expect(html).toContain('未完成模型下载缓存');
+    expect(html).toContain('测试台本地对话记录');
+  });
 });

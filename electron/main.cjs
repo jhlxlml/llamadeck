@@ -18,6 +18,7 @@ const { collectHardwareSnapshot } = require('./services/hardware-monitor.cjs');
 const { createWatchdog } = require('./services/watchdog.cjs');
 const { searchGgufModels, listRepoGgufFiles, createDownloadManager, cleanupPartFiles } = require('./services/model-downloader.cjs');
 const { createModelToolRunner } = require('./services/model-tools.cjs');
+const { inspectStorage, cleanStorage } = require('./services/storage-manager.cjs');
 const { registerAppUpdateIpc } = require('./ipc/app-update.cjs');
 const { registerChatIpc } = require('./ipc/chat.cjs');
 const downloadManager = createDownloadManager();
@@ -579,6 +580,25 @@ function registerIpc() {
     return Boolean(app.getLoginItemSettings().openAtLogin);
   });
   registerAppUpdateIpc({ ipcMain, app, shell, root, ensure, getWin: () => win });
+  ipcMain.handle('storage:inspect', () => {
+    const current = normaliseSettings(json('settings.json', {}));
+    return inspectStorage({ dataRoot: ensure(), modelDirectories: current.modelDirectories });
+  });
+  ipcMain.handle('storage:clean', async (_event, targets) => {
+    const list = Array.isArray(targets) ? targets : [];
+    const current = normaliseSettings(json('settings.json', {}));
+    if (list.includes('cache') && win && !win.isDestroyed()) {
+      try { await win.webContents.session.clearCache(); } catch {}
+    }
+    const result = await cleanStorage({
+      dataRoot: ensure(),
+      modelDirectories: current.modelDirectories,
+      targets: list,
+      clearLogs: () => logBuffer.clear(),
+    });
+    const report = await inspectStorage({ dataRoot: ensure(), modelDirectories: current.modelDirectories });
+    return { ...result, report };
+  });
   ipcMain.handle('logs:open', async () => { const directory = path.join(ensure(), 'logs'); fs.mkdirSync(directory, { recursive: true }); return shell.openPath(directory); });
   ipcMain.handle('logs:clear', () => logBuffer.clear());
   ipcMain.handle('server:start', (_event, input) => {
