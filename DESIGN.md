@@ -1,13 +1,13 @@
 # Design System: LlamaDeck — Architectural Local AI Workstation
 
 ## 1. Visual Theme & Atmosphere
-A restrained **Frosted Glassmorphism (Mica Studio)** desktop workstation inspired by macOS Sonoma, Windows 11 Mica, and Raycast. Density is calibrated at **Daily App Balanced (6/10)** across a **4-layer translucent depth stack**:
+A restrained **Zero-VRAM Lightweight Glassmorphism** desktop workstation inspired by macOS Sonoma, Windows 11 Mica, and Raycast. Density is calibrated at **Daily App Balanced (6/10)** across a **4-layer translucent depth stack** engineered to use **0 MB of GPU VRAM** (preserving 100% of VRAM for `llama.cpp` models & KV Cache) with zero `backdrop-filter` software-blur overhead:
 1. **Layer 0 · Ambient Mesh Canvas** — Soft dual-point radial ambient wash calibrated to each of the 5 themes (`teal` 青岚, `blue` 晴空, `amber` 暖砂, `violet` 暮紫, `rose` 绯樱).
-2. **Layer 1 · Frosted Navigation Rail & Sticky Header** — `blur(18px) saturate(155%)` translucent surfaces with hairline structural edges.
-3. **Layer 2 · Thick Frosted Cards** — High-readability translucent panels (`74%` Light / `64%` Dark) with `1px` specular top-edge glass highlights (`inset 0 1px 0 var(--glass-highlight)`) and diffused depth shadows.
-4. **Layer 3 · Crystal Floating Overlays** — Heavy frosted popovers, modals, and command palette (`blur(24px) saturate(175%)`) with dimmed blurred scrims.
+2. **Layer 1 · Translucent Navigation Rail & Sticky Header** — High-clarity tinted glass surfaces (`86%`–`94%` opacity) with hairline structural edges.
+3. **Layer 2 · Specular Glass Cards** — Crisp translucent panels (`84%` Light / `82%` Dark) with `1px` specular top-edge glass highlights (`inset 0 1px 0 var(--glass-highlight)`) and diffused depth shadows.
+4. **Layer 3 · Crisp Floating Overlays** — Elevated high-opacity popovers, modals, and command palette (`96%`–`97%` opacity) with diffused shadows.
 
-Hardware-accelerated GPU compositing is enabled by default in Electron (with automatic software fallback under `--disable-gpu` or headless smoke tests).
+Electron runs with `app.disableHardwareAcceleration()` so the UI consumes zero GPU VRAM and never contends with LLM inference.
 
 ## 2. Color Palette & Roles
 Strict pure **Zinc Neutral** foundation — zero warm/cool gray drift, zero pure black (`#000000`), and zero AI purple/neon gradients.
