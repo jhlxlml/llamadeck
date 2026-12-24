@@ -52,7 +52,7 @@ declare global {
       selectInstance?: (id: string) => Promise<InstancePoolSnapshot>;
       stopAllInstances?: () => Promise<void>;
       onPool?: (callback: (snapshot: InstancePoolSnapshot) => void) => () => void;
-      chatStart?: (value: { id: string; instanceId?: string; model?: string; messages: { role: 'system' | 'user' | 'assistant'; content: string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] }[]; temperature?: number; maxTokens?: number; responseFormat?: Record<string, unknown>; tools?: Record<string, unknown>[]; enableThinking?: boolean }) => Promise<{ id: string }>;
+      chatStart?: (value: { id: string; instanceId?: string; model?: string; messages: { role: 'system' | 'user' | 'assistant'; content: string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] }[]; temperature?: number; topP?: number; maxTokens?: number; responseFormat?: Record<string, unknown>; tools?: Record<string, unknown>[]; enableThinking?: boolean }) => Promise<{ id: string }>;
       chatAbort?: () => Promise<boolean>;
       listServerModels?: () => Promise<string[]>;
       serverSlots?: () => Promise<ServerSlot[]>;

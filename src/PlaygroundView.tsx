@@ -7,6 +7,7 @@ import PromptLibraryModal, { loadCustomPrompts, saveCustomPrompts, type CustomPr
 import HotPromptsModal from './components/HotPromptsModal';
 import { evaluateConcurrencyLimit } from './auto-tune';
 import { estimateTokens, retrieveRelevantChunks } from './utils/doc-rag';
+import { EVAL_CASES, type EvalCaseResult, type EvalSuiteReport } from './utils/eval-suite';
 import { toastStore } from './toast-store';
 import { useI18n } from './i18n-context';
 
@@ -151,7 +152,10 @@ export default function PlaygroundView({
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadSessions()[0]?.messages || []);
   const [systemPrompt, setSystemPrompt] = useState(() => loadSessions()[0]?.systemPrompt || '');
   const [temperature, setTemperature] = useState(() => preset.temperature ?? 0.7);
+  const [topP, setTopP] = useState(0.95);
   const [maxTokens, setMaxTokens] = useState(512);
+  const [evalRunning, setEvalRunning] = useState(false);
+  const [evalReport, setEvalReport] = useState<EvalSuiteReport | null>(null);
   const [input, setInput] = useState('');
   const [attachedImage, setAttachedImage] = useState('');
   const [attachedDoc, setAttachedDoc] = useState<{ name: string; content: string; tokens: number } | null>(null);
@@ -174,6 +178,7 @@ export default function PlaygroundView({
   const [serverModels, setServerModels] = useState<string[]>([]);
   const [selectedServerModel, setSelectedServerModel] = useState('');
   const activeIdRef = useRef('');
+  const activeTextRef = useRef('');
   const deltaBufRef = useRef<{ id: string; content: string; reasoning: string; toolCalls: string[] } | null>(null);
   const deltaRafRef = useRef(0);
   const benchBatchRef = useRef<{ ids: Set<string>; done: Map<string, NonNullable<ChatMessage['metrics']>>; resolve: () => void } | null>(null);
@@ -312,7 +317,10 @@ export default function PlaygroundView({
         if (!deltaBufRef.current || deltaBufRef.current.id !== event.id) {
           deltaBufRef.current = { id: event.id, content: '', reasoning: '', toolCalls: [] };
         }
-        if (event.content) deltaBufRef.current.content += event.content;
+        if (event.content) {
+          activeTextRef.current += event.content;
+          deltaBufRef.current.content += event.content;
+        }
         if (event.reasoning) deltaBufRef.current.reasoning += event.reasoning;
         if (tcChunk) deltaBufRef.current.toolCalls.push(tcChunk);
         if (!deltaRafRef.current) {
@@ -482,6 +490,7 @@ export default function PlaygroundView({
     const nextHistory = [...baseHistory, userMsg];
     setMessages([...nextHistory, assistantMsg]);
     activeIdRef.current = assistantId;
+    activeTextRef.current = '';
     setStreamingId(assistantId);
 
     const payloadMessages: { role: 'system' | 'user' | 'assistant'; content: string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] }[] = [];
@@ -528,6 +537,7 @@ export default function PlaygroundView({
           model: modelName,
           messages: payloadMessages,
           temperature,
+          topP,
           maxTokens: maxTokens > 0 ? maxTokens : undefined,
           responseFormat,
           tools,
@@ -633,6 +643,45 @@ export default function PlaygroundView({
       }
     }
     setBenchmarking(false);
+  };
+
+  const runEvalSuite = async () => {
+    if (streamingId || benchmarking || evalRunning || state.status !== 'ready') return;
+    setEvalRunning(true);
+    setEvalReport(null);
+    setBenchmarkResult(null);
+    const results: EvalCaseResult[] = [];
+    for (const item of EVAL_CASES) {
+      const metrics = await runTurn(item.prompt, '', []);
+      if (!metrics) break;
+      const answer = activeTextRef.current.trim();
+      const graded = item.grade(answer);
+      results.push({
+        id: item.id,
+        dimension: item.dimension,
+        title: item.title,
+        pass: graded.pass,
+        detail: graded.detail,
+        answer,
+        ttftMs: metrics.ttftMs,
+        tps: metrics.tps,
+      });
+    }
+    if (results.length) {
+      const passed = results.filter((r) => r.pass).length;
+      const avgTtftMs = Math.round(results.reduce((s, r) => s + r.ttftMs, 0) / results.length);
+      const avgTps = Number((results.reduce((s, r) => s + r.tps, 0) / results.length).toFixed(1));
+      setEvalReport({
+        model: modelName,
+        passed,
+        total: results.length,
+        score: Math.round((passed / results.length) * 100),
+        avgTtftMs,
+        avgTps,
+        results,
+      });
+    }
+    setEvalRunning(false);
   };
 
   const abort = async () => {
@@ -811,6 +860,15 @@ export default function PlaygroundView({
                 <UiIcon name="sparkles" size={13} />
                 热门测题
               </button>
+              <button
+                type="button"
+                disabled={Boolean(streamingId) || benchmarking || evalRunning}
+                onClick={() => void runEvalSuite()}
+                title="自动运行 4 维能力测试（字符细节 / 数值比较 / 常识推理 / 严格 JSON）并打分"
+              >
+                <UiIcon name="shield" size={13} />
+                {evalRunning ? '评测中…' : '能力评测'}
+              </button>
               <button type="button" className={devPanelOpen || jsonMode || toolsMode ? 'primary' : ''} onClick={() => setDevPanelOpen((p) => !p)} title="JSON Schema / Tool Calling">
                 <UiIcon name="wrench" size={13} />
                 {t.chat.jsonTools}
@@ -882,20 +940,36 @@ export default function PlaygroundView({
           aria-label={t.chat.sysPromptPlaceholder}
         />
         {viewMode === 'chat' && (
-          <label className="s-chat-param" title="采样温度">
-            <span>Temp</span>
-            <input
-              type="number"
-              step="0.1"
-              min="0"
-              max="2"
-              value={temperature}
-              onChange={(event) => {
-                const v = Number(event.target.value);
-                if (Number.isFinite(v)) setTemperature(v);
-              }}
-            />
-          </label>
+          <>
+            <label className="s-chat-param" title="采样温度">
+              <span>Temp</span>
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                max="2"
+                value={temperature}
+                onChange={(event) => {
+                  const v = Number(event.target.value);
+                  if (Number.isFinite(v)) setTemperature(v);
+                }}
+              />
+            </label>
+            <label className="s-chat-param" title="核采样 Top-P（0.1–1.0）">
+              <span>Top-P</span>
+              <input
+                type="number"
+                step="0.05"
+                min="0.05"
+                max="1"
+                value={topP}
+                onChange={(event) => {
+                  const v = Number(event.target.value);
+                  if (Number.isFinite(v)) setTopP(v);
+                }}
+              />
+            </label>
+          </>
         )}
         <label className="s-chat-param" title="最大生成 Token">
           <span>Max</span>
@@ -1092,6 +1166,35 @@ export default function PlaygroundView({
             setShowHistory(false);
           }}
         />
+      )}
+
+      {evalReport && (
+        <div className="s-eval-card" role="status">
+          <div className="s-eval-head">
+            <div className="s-eval-score">
+              <UiIcon name="shield" size={15} />
+              <strong>{evalReport.model} 综合能力报告</strong>
+              <span className={`s-tag ${evalReport.score >= 75 ? 'fit-optimal' : evalReport.score >= 50 ? 'fit-offload' : 'fit-oom'}`}>
+                {evalReport.passed} / {evalReport.total} 通过（{evalReport.score} 分）
+              </span>
+              <small>平均 TTFT {evalReport.avgTtftMs} ms · {evalReport.avgTps} tok/s</small>
+            </div>
+            <button type="button" className="s-close" aria-label="关闭报告" onClick={() => setEvalReport(null)}>
+              <UiIcon name="close" size={14} />
+            </button>
+          </div>
+          <div className="s-eval-grid">
+            {evalReport.results.map((r) => (
+              <div key={r.id} className={`s-eval-item ${r.pass ? 'pass' : 'fail'}`}>
+                <div className="s-eval-item-top">
+                  <span>{r.dimension} · {r.title}</span>
+                  <strong>{r.pass ? '通过' : '未通过'}</strong>
+                </div>
+                <small title={r.answer}>{r.detail}</small>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {benchmarkResult && (

@@ -93,9 +93,25 @@ function renderTextBlock(content: string, blockKey: number) {
   return nodes;
 }
 
+function detectPreviewKind(lang: string, content: string): 'html' | 'svg' | null {
+  const l = lang.toLowerCase().trim();
+  const trimmed = content.trim();
+  if (l === 'svg' || /^<svg[\s>]/i.test(trimmed)) return 'svg';
+  if (l === 'html' || l === 'htm' || /^<!doctype\s+html|^<html[\s>]/i.test(trimmed)) return 'html';
+  return null;
+}
+
+function buildPreviewDoc(kind: 'html' | 'svg', content: string): string {
+  if (kind === 'svg') {
+    return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;display:grid;place-items:center;background:#ffffff;overflow:hidden}svg{max-width:96%;max-height:96%;height:auto}</style></head><body>${content}</body></html>`;
+  }
+  return content;
+}
+
 export default memo(function MarkdownView({ text }: { text: string }) {
   const blocks = splitBlocks(text);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [previewMap, setPreviewMap] = useState<Record<number, boolean>>({});
   const copyCode = async (code: string, idx: number) => {
     try {
       await navigator.clipboard.writeText(code);
@@ -109,24 +125,46 @@ export default memo(function MarkdownView({ text }: { text: string }) {
 
   return (
     <div className="s-md">
-      {blocks.map((block, index) =>
-        block.type === 'code' ? (
+      {blocks.map((block, index) => {
+        if (block.type !== 'code') return <div key={index}>{renderTextBlock(block.content, index)}</div>;
+        const previewKind = detectPreviewKind(block.lang, block.content);
+        const previewOpen = Boolean(previewMap[index]);
+        return (
           <div key={index} className="s-md-code">
             <div className="s-md-code-head">
               <span>{block.lang}</span>
-              <button type="button" className={copiedIndex === index ? 'is-copied' : ''} onClick={() => void copyCode(block.content, index)}>
-                <UiIcon name={copiedIndex === index ? 'check' : 'copy'} size={12} />
-                {copiedIndex === index ? '已复制' : '复制'}
-              </button>
+              <div className="s-md-code-actions">
+                {previewKind && (
+                  <button
+                    type="button"
+                    className={previewOpen ? 'active' : ''}
+                    onClick={() => setPreviewMap((prev) => ({ ...prev, [index]: !prev[index] }))}
+                  >
+                    <UiIcon name={previewOpen ? 'eye-off' : 'play'} size={12} />
+                    {previewOpen ? '收起预览' : previewKind === 'svg' ? '渲染 SVG' : '运行预览'}
+                  </button>
+                )}
+                <button type="button" className={copiedIndex === index ? 'is-copied' : ''} onClick={() => void copyCode(block.content, index)}>
+                  <UiIcon name={copiedIndex === index ? 'check' : 'copy'} size={12} />
+                  {copiedIndex === index ? '已复制' : '复制'}
+                </button>
+              </div>
             </div>
+            {previewKind && previewOpen && (
+              <div className="s-md-preview">
+                <iframe
+                  title={`${previewKind.toUpperCase()} 实时预览`}
+                  sandbox={previewKind === 'html' ? 'allow-scripts' : ''}
+                  srcDoc={buildPreviewDoc(previewKind, block.content)}
+                />
+              </div>
+            )}
             <pre>
               <code>{block.content}</code>
             </pre>
           </div>
-        ) : (
-          <div key={index}>{renderTextBlock(block.content, index)}</div>
-        ),
-      )}
+        );
+      })}
     </div>
   );
 });

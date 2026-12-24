@@ -78,6 +78,7 @@ function registerChatIpc({ ipcMain, ensure, pool, getServer, getLastApiKey, loca
       messages,
       stream: true,
       ...(typeof input?.temperature === 'number' && Number.isFinite(input.temperature) ? { temperature: input.temperature } : {}),
+      ...(typeof input?.topP === 'number' && Number.isFinite(input.topP) ? { top_p: input.topP } : {}),
       ...(typeof input?.maxTokens === 'number' && input.maxTokens > 0 ? { max_tokens: input.maxTokens } : {}),
       ...(input?.responseFormat && typeof input.responseFormat === 'object' ? { response_format: input.responseFormat } : {}),
       ...(Array.isArray(input?.tools) && input.tools.length > 0 ? { tools: input.tools } : {}),

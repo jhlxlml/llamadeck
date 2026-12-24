@@ -2131,6 +2131,21 @@
 .s-hot-prompt-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .simple-app .s-hot-prompt-actions button { min-height: 28px; height: 28px; padding: 0 10px; font-size: 12px; }
 .simple-app .s-welcome-more { margin-top: 12px; min-height: 32px; height: 32px; padding: 0 14px; border-radius: 999px; font-size: 12px; color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); background: var(--accent-soft); }
+.s-md-code-actions { display: inline-flex; align-items: center; gap: 6px; }
+.s-md-preview { border-bottom: 1px solid var(--code-border); background: #ffffff; }
+.s-md-preview iframe { display: block; width: 100%; height: 340px; border: 0; background: #ffffff; }
+.s-eval-card { display: grid; gap: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-muted); }
+.s-eval-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.s-eval-score { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12.5px; color: var(--text); }
+.s-eval-score small { color: var(--muted); font-size: 11.5px; }
+.s-eval-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.s-eval-item { display: grid; gap: 3px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); font-size: 11.5px; }
+.s-eval-item.pass { border-color: color-mix(in srgb, var(--success) 34%, var(--line)); }
+.s-eval-item.fail { border-color: color-mix(in srgb, var(--error) 36%, var(--line)); }
+.s-eval-item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.s-eval-item.pass strong { color: var(--success-ink); }
+.s-eval-item.fail strong { color: var(--error-ink); }
+.s-eval-item small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 1040px) {
   .s-monitor-hero, .s-spark-grid, .s-monitor-bottom, .s-gpu-grid { grid-template-columns: minmax(0, 1fr); }
