@@ -391,22 +391,6 @@
 .s-main > :not(.s-window-dragbar, .s-model-modal) { max-width: 1260px; margin-left: auto; margin-right: auto; }
 .s-page-stage { animation: s-stage-in 0.18s cubic-bezier(0.22, 1, 0.36, 1); }
 @keyframes s-stage-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-.s-header {
-  position: relative;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  max-width: 1260px;
-  margin: 0 auto 18px;
-  padding: 24px 0 14px;
-  background: transparent;
-  border-bottom: 1px solid var(--line);
-}
-.s-header h1 { margin: 0; font-size: var(--text-xl); line-height: 1.2; font-weight: 700; letter-spacing: -0.025em; }
-.s-header p { margin: 3px 0 0; font-size: var(--text-sm); color: var(--muted); }
-.s-header-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 /* ============================================================================
    Core Controls & Cards
    ============================================================================ */
@@ -989,8 +973,8 @@
   color: var(--kind-color);
 }
 .s-tag.quant-fp { background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 30%, var(--line)); color: var(--success-ink); }
-.s-tag.quant-q8 { background: color-mix(in srgb, #2563eb 11%, var(--panel)); border-color: color-mix(in srgb, #2563eb 28%, var(--line)); color: #2563eb; }
-.simple-app.dark .s-tag.quant-q8 { color: #60a5fa; }
+.s-tag.quant-q8 { background: color-mix(in srgb, #466ea8 11%, var(--panel)); border-color: color-mix(in srgb, #466ea8 28%, var(--line)); color: #3a5d90; }
+.simple-app.dark .s-tag.quant-q8 { color: #8cb2e8; }
 .s-tag.quant-low { background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 30%, var(--line)); color: var(--warning-ink); }
 .s-library-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
 .s-library-bar .s-library-summary { margin: 0; }
@@ -1066,7 +1050,8 @@
 .s-model-skeletons { display: flex; flex-direction: column; gap: 10px; }
 .s-model-skeletons i { display: block; height: 76px; border-radius: var(--radius); border: 1px solid var(--line); opacity: 0.65; }
 /* Modal & Confirm Dialog */
-.s-model-modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: rgba(9, 12, 18, 0.56); }
+.s-model-modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: rgba(9, 10, 14, 0.48); }
+.simple-app.dark .s-model-modal { background: rgba(4, 6, 8, 0.66); }
 .s-model-modal > section {
   width: min(620px, 100%);
   max-height: 86vh;
@@ -1257,25 +1242,18 @@
 .s-chat-composer { display: flex; gap: 10px; align-items: flex-end; padding-top: 12px; border-top: 1px solid var(--line); }
 .s-chat-composer textarea { flex: 1; min-height: 52px; resize: vertical; }
 /* ============================================================================
-   Settings Bento View
+   Settings Studio & Shared Section Headings
    ============================================================================ */
-.s-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--section-gap); align-items: stretch; }
 .s-theme-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 @media (max-width: 1120px) {
   .s-theme-options { grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); }
 }
-.simple-app .s-theme-option { min-height: 40px; padding: 6px 12px; border-radius: 10px; background: var(--panel-muted); font-size: 12.5px; }
-.simple-app .s-theme-option.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); color: var(--accent-ink); }
-.s-theme-swatch {
-  width: 14px;
-  height: 14px;
-  border-radius: 999px;
-  background: var(--theme-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--theme-accent) 25%, transparent);
-}
 .s-directory-card { display: flex; flex-direction: column; gap: 12px; }
 .s-directory-card .s-section-title { margin: 0; }
-.s-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.s-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 12px; }
+.s-section-heading .s-section-title { margin-bottom: 0; }
+.s-section-heading > div > .s-section-title { margin-bottom: 3px; }
+.s-modal-footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .simple-app .s-inline-link { min-height: 28px; padding: 4px 9px; font-size: 12px; border-color: transparent; background: transparent; color: var(--accent-ink); }
 .simple-app .s-inline-link:hover { background: var(--accent-soft); }
 .s-directory-list { display: flex; flex-direction: column; gap: 8px; }
@@ -1862,7 +1840,7 @@
 .s-bench-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 68%, #38bdf8));
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 72%, var(--accent-ink)));
   transition: width 0.25s ease;
 }
 .s-bench-bar-val { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -1874,7 +1852,18 @@
 .s-meta-note-row { display: flex; gap: 8px; align-items: center; }
 /* Hardware & Thermal Monitor Studio */
 .s-monitor { display: flex; flex-direction: column; gap: var(--section-gap); }
-.s-monitor-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.s-monitor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
 .s-monitor-live { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .s-live-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--muted); }
 .s-live-dot.active { background: var(--success); box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 24%, transparent); }
@@ -1996,8 +1985,6 @@
 .simple-app *::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 48%, transparent); }
 .simple-app button:active:not(:disabled) { transform: scale(0.985); }
 .simple-app :is(button, input, select, textarea):focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: 1px; }
-.s-model-modal { background: rgba(9, 10, 14, 0.48); }
-.simple-app.dark .s-model-modal { background: rgba(4, 6, 8, 0.66); }
 .s-model-modal > section, .s-preset-popover, .s-picker-popover, .s-preflight-details, .s-toast, .s-palette {
   background: var(--glass-popover);
 }
@@ -2057,7 +2044,10 @@
 /* Connect Guide & Prompt Library Modals + Drag-Drop Chat */
 .s-connect-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .s-connect-code-wrap { display: grid; gap: 10px; }
-.s-connect-code { margin: 0; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-muted); font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace; font-size: 12px; line-height: 1.55; overflow-x: auto; white-space: pre; color: var(--text); }
+.s-connect-code { margin: 0; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--code-border); background: var(--code-bg); font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace; font-size: 12px; line-height: 1.55; overflow-x: auto; white-space: pre; color: var(--code-text); }
+.s-bench-summary-text { flex: 1; min-width: 0; }
+.s-ctx-meter-full { width: 100%; justify-content: space-between; }
+.s-ctx-meter-full .s-ctx-meter-bar { width: 64px; }
 .s-prompt-lib-form { display: grid; gap: 8px; margin-bottom: 14px; }
 .s-prompt-lib-list { display: grid; gap: 8px; max-height: 280px; overflow-y: auto; }
 .s-prompt-lib-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-muted); }

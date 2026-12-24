@@ -129,7 +129,7 @@ export default function ConnectGuideModal({
 
         <div className="s-connect-code-wrap">
           <pre className="s-connect-code">{snippet}</pre>
-          <div className="s-settings-buttons" style={{ justifyContent: 'flex-end' }}>
+          <div className="s-modal-footer">
             <button type="button" className={`primary ${copied ? 'is-copied' : ''}`} onClick={() => void copySnippet()}>
               <UiIcon name={copied ? 'check' : 'copy'} size={14} />
               {copied ? '已复制' : '复制代码 / 配置'}

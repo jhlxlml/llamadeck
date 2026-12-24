@@ -97,7 +97,7 @@ export default function PromptLibraryModal({
             onChange={(e) => setValue(e.target.value)}
             placeholder="输入系统提示词内容…"
           />
-          <div className="s-settings-buttons" style={{ justifyContent: 'flex-end' }}>
+          <div className="s-modal-footer">
             <button type="button" className="primary" disabled={!label.trim() || !value.trim()} onClick={addPrompt}>
               <UiIcon name="plus" size={14} />
               保存到提示词库

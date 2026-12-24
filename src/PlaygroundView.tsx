@@ -1087,7 +1087,7 @@ export default function PlaygroundView({
       {benchmarkResult && (
         <div className="s-bench-summary" role="status">
           <UiIcon name="sparkles" size={15} />
-          <span style={{ flex: 1 }}>
+          <span className="s-bench-summary-text">
             {benchmarkResult.concurrency && benchmarkResult.concurrency > 1
               ? `完成 ${benchmarkResult.concurrency}× 并发压测：平均首字延迟 `
               : `完成 ${benchmarkResult.rounds} 轮测速：平均首字延迟 `}
@@ -1427,12 +1427,11 @@ export default function PlaygroundView({
             </div>
             {messages.length > 0 && (
               <div
-                className={`s-ctx-meter ${ctxTone}`}
-                style={{ width: '100%', justifyContent: 'space-between' }}
+                className={`s-ctx-meter s-ctx-meter-full ${ctxTone}`}
                 title={`当前会话约 ${usedTok.toLocaleString()} / ${ctxLimit.toLocaleString()} tokens (${ctxPct}%)`}
               >
                 <span>上下文 {fmtTok(usedTok)} / {fmtTok(ctxLimit)}</span>
-                <i className="s-ctx-meter-bar" style={{ width: '64px' }}><b style={{ width: `${ctxPct}%` }} /></i>
+                <i className="s-ctx-meter-bar"><b style={{ width: `${ctxPct}%` }} /></i>
               </div>
             )}
             <div className="s-inspector-sessions">
