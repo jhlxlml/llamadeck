@@ -6,11 +6,11 @@ import { useI18n } from './i18n-context';
 type SettingsTab = 'general' | 'paths' | 'diagnostics' | 'data' | 'about';
 
 const colors: { id: ThemeColor; label: string; desc: string; lightBg: string; darkBg: string; accent: string; darkAccent: string }[] = [
-  { id: 'teal', label: '青岚', desc: '矿石青灰', lightBg: '#eef2f0', darkBg: '#0f1514', accent: '#0f766e', darkAccent: '#0d9488' },
-  { id: 'blue', label: '晴空', desc: '北欧冷蓝', lightBg: '#edf1f7', darkBg: '#0e131c', accent: '#2e5aac', darkAccent: '#3b71ca' },
-  { id: 'amber', label: '暖砂', desc: '暖纸陶土', lightBg: '#f1ede6', darkBg: '#171310', accent: '#b85d19', darkAccent: '#cf7222' },
-  { id: 'violet', label: '暮紫', desc: '低饱和鸢尾', lightBg: '#f0eef6', darkBg: '#11101a', accent: '#5b50b8', darkAccent: '#7366d8' },
-  { id: 'rose', label: '绯樱', desc: '雾感酒红', lightBg: '#f2ebee', darkBg: '#181013', accent: '#b5385a', darkAccent: '#cc476b' },
+  { id: 'teal', label: '青岚', desc: '淡雅青灰', lightBg: '#f4f6f6', darkBg: '#121616', accent: '#2a7b76', darkAccent: '#3d9e96' },
+  { id: 'blue', label: '晴空', desc: '雾感灰蓝', lightBg: '#f4f6f9', darkBg: '#12151c', accent: '#466ea8', darkAccent: '#5b88c8' },
+  { id: 'amber', label: '暖砂', desc: '浅麦陶土', lightBg: '#f6f3ee', darkBg: '#171412', accent: '#a86b3d', darkAccent: '#c48350' },
+  { id: 'violet', label: '暮紫', desc: '柔雾鸢尾', lightBg: '#f5f4f8', darkBg: '#14131b', accent: '#6d64a8', darkAccent: '#8980c9' },
+  { id: 'rose', label: '绯樱', desc: '浅烟豆沙', lightBg: '#f6f3f4', darkBg: '#171315', accent: '#a8586e', darkAccent: '#c47088' },
 ];
 
 type SettingsViewProps = {
