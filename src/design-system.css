@@ -2122,6 +2122,15 @@
 .simple-app .s-preset-popover-del { width: 26px; min-width: 26px; height: 26px; min-height: 26px; padding: 0; margin-right: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); flex-shrink: 0; }
 .simple-app .s-preset-popover-del:hover { background: var(--error-soft); color: var(--error-ink); }
 .s-preset-popover-empty { padding: 14px 8px; text-align: center; font-size: 12px; color: var(--muted); }
+.s-model-modal > section.s-hot-prompts-modal { width: min(760px, 100%); }
+.s-hot-prompt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-height: 54vh; overflow-y: auto; padding-right: 2px; }
+.s-hot-prompt-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel-muted); }
+.s-hot-prompt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.s-hot-prompt-head strong { font-size: 13px; color: var(--text); }
+.s-hot-prompt-card p { margin: 0; flex: 1; font-size: 12px; line-height: 1.55; color: var(--text-secondary); }
+.s-hot-prompt-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.simple-app .s-hot-prompt-actions button { min-height: 28px; height: 28px; padding: 0 10px; font-size: 12px; }
+.simple-app .s-welcome-more { margin-top: 12px; min-height: 32px; height: 32px; padding: 0 14px; border-radius: 999px; font-size: 12px; color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); background: var(--accent-soft); }
 
 @media (max-width: 1040px) {
   .s-monitor-hero, .s-spark-grid, .s-monitor-bottom, .s-gpu-grid { grid-template-columns: minmax(0, 1fr); }

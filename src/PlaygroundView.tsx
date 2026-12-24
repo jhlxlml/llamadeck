@@ -4,6 +4,7 @@ import UiIcon from './UiIcon';
 import MarkdownView from './MarkdownView';
 import BenchmarkHistoryPanel from './components/BenchmarkHistoryPanel';
 import PromptLibraryModal, { loadCustomPrompts, saveCustomPrompts, type CustomPrompt } from './components/PromptLibraryModal';
+import HotPromptsModal from './components/HotPromptsModal';
 import { evaluateConcurrencyLimit } from './auto-tune';
 import { estimateTokens, retrieveRelevantChunks } from './utils/doc-rag';
 import { toastStore } from './toast-store';
@@ -163,6 +164,7 @@ export default function PlaygroundView({
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const [customPrompts, setCustomPrompts] = useState<CustomPrompt[]>(() => loadCustomPrompts());
   const [promptLibOpen, setPromptLibOpen] = useState(false);
+  const [hotPromptsOpen, setHotPromptsOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [thinkingMode, setThinkingMode] = useState<'auto' | 'on' | 'off'>('auto');
   const [jsonMode, setJsonMode] = useState(false);
@@ -805,6 +807,10 @@ export default function PlaygroundView({
           </div>
           {viewMode === 'chat' && (
             <>
+              <button type="button" onClick={() => setHotPromptsOpen(true)} title="一键选用互联网热门大模型测试题目">
+                <UiIcon name="sparkles" size={13} />
+                热门测题
+              </button>
               <button type="button" className={devPanelOpen || jsonMode || toolsMode ? 'primary' : ''} onClick={() => setDevPanelOpen((p) => !p)} title="JSON Schema / Tool Calling">
                 <UiIcon name="wrench" size={13} />
                 {t.chat.jsonTools}
@@ -1111,10 +1117,10 @@ export default function PlaygroundView({
             </div>
             <div className="s-welcome-grid">
               {[
-                { icon: 'terminal' as const, title: '代码生成', prompt: '写一个 TypeScript 防抖函数，附带取消与立即执行选项及简明用法。' },
-                { icon: 'cpu' as const, title: '原理解析', prompt: '用三句话对比 GGUF 量化中的 Q4_K_M 与 Q8_0，并给出显存选型建议。' },
-                { icon: 'zap' as const, title: '加速推理', prompt: '简述 llama.cpp 中 DFlash 推测解码与 Flash Attention 如何协同提升吞吐。' },
-                { icon: 'message' as const, title: '中英润色', prompt: '请将以下中文润色为地道、简洁的英文技术文档风格：本应用支持全离线本地大模型运行与显存智能分层。' },
+                { icon: 'alert' as const, title: '洗车距离陷阱', prompt: '我要去洗车，洗车店距离我家只有 50 米，我应该走路去还是开车去？为什么？' },
+                { icon: 'terminal' as const, title: '旋转六边形弹球', prompt: '请用单文件 HTML + CSS + JavaScript 写一个物理模拟：一个受重力与弹性碰撞影响的小球，在匀速旋转的正六边形内部真实反弹。' },
+                { icon: 'sparkles' as const, title: '鹈鹕骑自行车 SVG', prompt: '请输出一段完整的 SVG 代码，画一只骑着自行车的鹈鹕（Pelican riding a bicycle），要求元素清晰、构图与比例尽量合理。' },
+                { icon: 'cpu' as const, title: '9.11 vs 9.9 / 数 r', prompt: '"strawberry" 这个单词里一共有几个字母 "r"？另外 9.11 和 9.9 哪个更大？请逐一拆解说明。' },
               ].map((card) => (
                 <button key={card.title} type="button" className="s-welcome-card" onClick={() => setInput(card.prompt)}>
                   <span className="s-welcome-card-head"><UiIcon name={card.icon} size={14} /><strong>{card.title}</strong></span>
@@ -1122,6 +1128,10 @@ export default function PlaygroundView({
                 </button>
               ))}
             </div>
+            <button type="button" className="s-welcome-more" onClick={() => setHotPromptsOpen(true)}>
+              <UiIcon name="sparkles" size={13} />
+              浏览全部 12 道热门大模型测试题 →
+            </button>
           </div>
         )}
         {messages.map((msg, msgIndex) => (
@@ -1295,6 +1305,14 @@ export default function PlaygroundView({
         }}
         onApply={(value) => setSystemPrompt(value)}
         onClose={() => setPromptLibOpen(false)}
+      />
+      <HotPromptsModal
+        open={hotPromptsOpen}
+        onPick={(prompt) => setInput(prompt)}
+        onSend={(prompt) => {
+          if (!streamingId && !benchmarking) void runTurn(prompt, '', messages);
+        }}
+        onClose={() => setHotPromptsOpen(false)}
       />
     </section>
   );
