@@ -8,6 +8,8 @@ import { confirmDialog } from './confirm-dialog';
 import { toastStore } from './toast-store';
 import { groupModelsByFamily } from './asset-matcher';
 import { evaluateModelQuickFit } from './auto-tune';
+import { loadEvalHistory } from './utils/eval-suite';
+import type { BenchmarkRecord } from './types';
 
 type CheckResult = ModelCheckResult;
 const formatSize = (size: number) => size >= 1073741824 ? `${(size / 1073741824).toFixed(2)} GB` : `${(size / 1048576).toFixed(1)} MB`;
@@ -27,6 +29,27 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
   const [detail, setDetail] = useState<{ model: Model; check?: CheckResult; loading: boolean } | null>(null);
   const [downloaderOpen, setDownloaderOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [benchList, setBenchList] = useState<BenchmarkRecord[]>([]);
+  const evalList = useMemo(() => loadEvalHistory(), []);
+
+  useEffect(() => {
+    window.llama?.listBenchmarks?.().then(setBenchList).catch(() => {});
+  }, []);
+
+  const modelPerfMap = useMemo(() => {
+    const norm = (s: string) => (s.split(/[\\/]/).pop() || s).replace(/\.gguf$/i, '').toLowerCase();
+    const map = new Map<string, { tps?: number; score?: number }>();
+    for (const b of benchList) {
+      const k = norm(b.model);
+      if (!map.has(k)) map.set(k, { tps: b.avgTps });
+    }
+    for (const e of evalList) {
+      const k = norm(e.model);
+      const cur = map.get(k) || {};
+      if (cur.score === undefined) map.set(k, { ...cur, score: e.score });
+    }
+    return map;
+  }, [benchList, evalList]);
   const [draftTags, setDraftTags] = useState('');
   const [draftNote, setDraftNote] = useState('');
   const request = useRef(0);
@@ -87,12 +110,13 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
   const renderModelCard = (model: Model) => {
     const k = kindKey(model.kind);
     const fitBadge = evaluateModelQuickFit(model, hardware);
+    const perf = modelPerfMap.get(model.name.replace(/\.gguf$/i, '').toLowerCase());
     return (
       <article key={model.path} className={`s-model-card kind-${k}`}>
         <div className={`s-model-avatar kind-${k}`} aria-hidden="true">
           <UiIcon name={kindIcon(model.kind)} size={18} />
         </div>
-        <div className="s-model-main"><h3>{model.favorite && <span className="s-model-star"><UiIcon name="star-filled" size={14} /></span>}{model.name}</h3><div className="s-model-tags"><span className={`s-tag kind-${k}`}>{kindLabel(model.kind)}</span>{fitBadge && <span className={`s-tag fit-${fitBadge.level}`}>{fitBadge.label}</span>}{model.architecture && <span className="s-tag">{model.architecture}</span>}{model.quantization && <span className={`s-tag ${quantTone(model.quantization)}`}>{model.quantization}</span>}<span className="s-tag">{formatSize(model.size)}</span>{model.shardCount && <span className={`s-tag ${model.missingShards?.length ? 'danger' : ''}`}>{model.missingShards?.length ? `分片缺失 (${model.foundShards}/${model.shardCount})` : `${model.shardCount} 分片`}</span>}{(modelMeta[model.path]?.tags || []).map((tag) => <span key={tag} className="s-tag">#{tag}</span>)}</div><small>{model.parameterCount ? `${model.parameterCount}B 参数` : '未知参数量'}{model.contextLength ? ` · 上下文 ${model.contextLength.toLocaleString()}` : ''}{model.estimatedMemoryMB ? ` · 预计内存 ${(model.estimatedMemoryMB / 1024).toFixed(1)} GB` : ''}{modelMeta[model.path]?.note ? ` · ${modelMeta[model.path]?.note}` : ''}</small></div><div className="s-model-actions" role="group" aria-label={`${model.name} 操作`}>
+        <div className="s-model-main"><h3>{model.favorite && <span className="s-model-star"><UiIcon name="star-filled" size={14} /></span>}{model.name}</h3><div className="s-model-tags"><span className={`s-tag kind-${k}`}>{kindLabel(model.kind)}</span>{fitBadge && <span className={`s-tag fit-${fitBadge.level}`}>{fitBadge.label}</span>}{perf?.tps !== undefined && <span className="s-tag accent" title="历史测速平均吞吐">{perf.tps} tok/s</span>}{perf?.score !== undefined && <span className={`s-tag ${perf.score >= 75 ? 'fit-optimal' : 'fit-offload'}`} title="最近一次能力评测得分">评测 {perf.score}分</span>}{model.architecture && <span className="s-tag">{model.architecture}</span>}{model.quantization && <span className={`s-tag ${quantTone(model.quantization)}`}>{model.quantization}</span>}<span className="s-tag">{formatSize(model.size)}</span>{model.shardCount && <span className={`s-tag ${model.missingShards?.length ? 'danger' : ''}`}>{model.missingShards?.length ? `分片缺失 (${model.foundShards}/${model.shardCount})` : `${model.shardCount} 分片`}</span>}{(modelMeta[model.path]?.tags || []).map((tag) => <span key={tag} className="s-tag">#{tag}</span>)}</div><small>{model.parameterCount ? `${model.parameterCount}B 参数` : '未知参数量'}{model.contextLength ? ` · 上下文 ${model.contextLength.toLocaleString()}` : ''}{model.estimatedMemoryMB ? ` · 预计内存 ${(model.estimatedMemoryMB / 1024).toFixed(1)} GB` : ''}{modelMeta[model.path]?.note ? ` · ${modelMeta[model.path]?.note}` : ''}</small></div><div className="s-model-actions" role="group" aria-label={`${model.name} 操作`}>
           <button type="button" className={`s-model-action s-model-favorite ${model.favorite ? 'is-favorite' : ''}`} title={model.favorite ? '取消收藏' : '收藏模型'} aria-label={`${model.favorite ? '取消收藏' : '收藏模型'} ${model.name}`} aria-pressed={Boolean(model.favorite)} onClick={() => onToggleFavorite(model)}><UiIcon name={model.favorite ? 'star-filled' : 'star'} size={16} /></button>
           <button type="button" className="s-model-action s-model-detail" onClick={() => void openDetail(model)}><UiIcon name="info" size={15} /><span>{t.models.detail}</span></button>
           <button type="button" className="s-model-action s-model-use" onClick={() => onUse(model)}><UiIcon name="play" size={13} /><span>{model.kind === 'mmproj' ? t.models.useMmproj : model.kind === 'draft' ? t.models.useDraft : model.kind === 'lora' ? t.models.useLora : t.models.useModel}</span></button>

@@ -182,6 +182,10 @@ export default function PlaygroundView({
   const [evalReport, setEvalReport] = useState<EvalSuiteReport | null>(null);
   const [evalModalOpen, setEvalModalOpen] = useState(false);
   const [evalModalTab, setEvalModalTab] = useState<'cases' | 'history'>('cases');
+  const [offlineReview, setOfflineReview] = useState(false);
+  const [sessionQuery, setSessionQuery] = useState('');
+  const [renamingSessionId, setRenamingSessionId] = useState('');
+  const [renameDraft, setRenameDraft] = useState('');
   const [customEvalCases, setCustomEvalCases] = useState<CustomEvalCase[]>(() => loadCustomEvalCases());
   const [evalHistory, setEvalHistory] = useState<EvalSuiteReport[]>(() => loadEvalHistory());
   const [input, setInput] = useState('');
@@ -881,7 +885,10 @@ export default function PlaygroundView({
     await runTurn('请接着上面未完成的内容继续输出，不要重复前文。', '', messages);
   };
 
-  if (state.status !== 'ready') {
+  const isOffline = state.status !== 'ready';
+  const hasAnyHistory = sessions.length > 0 || benchmarkHistory.length > 0 || evalHistory.length > 0;
+
+  if (isOffline && !offlineReview) {
     const targetShort = (preset.modelPath?.split(/[\\/]/).pop() || preset.name || '未选模型').replace(/\.gguf$/i, '');
     return (
       <section className="s-card s-chat-offline">
@@ -899,6 +906,12 @@ export default function PlaygroundView({
             {t.chat.startNow}
           </button>
           <button type="button" onClick={onGoLaunch}>{t.chat.goLaunch}</button>
+          {hasAnyHistory && (
+            <button type="button" onClick={() => setOfflineReview(true)}>
+              <UiIcon name="activity" size={14} />
+              查看历史记录 ({sessions.length + benchmarkHistory.length + evalHistory.length})
+            </button>
+          )}
         </div>
       </section>
     );
@@ -989,7 +1002,10 @@ export default function PlaygroundView({
     >
       <div className="s-chat-top">
         <div className="s-chat-title-wrap">
-          <strong className="s-section-title" title={`${modelName} · ${state.endpoint}`}>
+          {isOffline && (
+            <span className="s-tag fit-offload" title="服务未运行，当前为离线只读历史模式">离线只读</span>
+          )}
+          <strong className="s-section-title" title={`${modelName} · ${state.endpoint || '离线'}`}>
             <UiIcon name="message" size={15} />
             {pool && Object.keys(pool.instances).length > 1 && onSelectInstance ? (
               <select
@@ -1037,7 +1053,7 @@ export default function PlaygroundView({
               </button>
               <button
                 type="button"
-                disabled={Boolean(streamingId) || benchmarking || evalRunning}
+                disabled={isOffline || Boolean(streamingId) || benchmarking || evalRunning}
                 onClick={() => void runEvalSuite(true)}
                 title="自动运行能力测试（内置 4 维 + 自定义测题）并打分"
               >
@@ -1062,10 +1078,16 @@ export default function PlaygroundView({
                   评测历史 ({evalHistory.length})
                 </button>
               )}
-              <button type="button" disabled={Boolean(streamingId) || benchmarking} onClick={() => void runBenchmark()} title={concurrencyAdvice.reason}>
+              <button type="button" disabled={isOffline || Boolean(streamingId) || benchmarking} onClick={() => void runBenchmark()} title={concurrencyAdvice.reason}>
                 <UiIcon name="activity" size={13} />
                 {benchmarking ? t.chat.benching : benchConcurrency > 1 ? `${benchConcurrency}× 压测` : t.chat.bench3}
               </button>
+              {isOffline && (
+                <button type="button" className="primary" onClick={onStart}>
+                  <UiIcon name="play" size={13} />
+                  启动服务
+                </button>
+              )}
               {benchmarkHistory.length > 0 && (
                 <button type="button" className={showHistory ? 'primary' : ''} onClick={() => setShowHistory((prev) => !prev)}>
                   {t.chat.compare} ({benchmarkHistory.length})
@@ -1560,12 +1582,64 @@ export default function PlaygroundView({
                 <i className="s-ctx-meter-bar"><b style={{ width: `${ctxPct}%` }} /></i>
               </div>
             )}
+            {sessions.length > 3 && (
+              <input
+                type="search"
+                className="s-session-search"
+                value={sessionQuery}
+                onChange={(e) => setSessionQuery(e.target.value)}
+                placeholder="搜索会话标题或内容…"
+                aria-label="搜索历史会话"
+              />
+            )}
             <div className="s-inspector-sessions">
-              {sessions.map((s) => (
+              {sessions
+                .filter((s) => {
+                  const q = sessionQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    s.title.toLowerCase().includes(q) ||
+                    s.model.toLowerCase().includes(q) ||
+                    s.messages.some((m) => m.content.toLowerCase().includes(q))
+                  );
+                })
+                .map((s) => (
                 <div key={s.id} className={`s-inspector-session-item ${s.id === sessionId ? 'active' : ''}`}>
-                  <button type="button" title={`${s.title} (${s.model})`} onClick={() => void switchSession(s)}>
-                    <span>{s.title}</span>
-                  </button>
+                  {renamingSessionId === s.id ? (
+                    <input
+                      type="text"
+                      className="s-session-rename"
+                      value={renameDraft}
+                      autoFocus
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onBlur={() => {
+                        const title = renameDraft.trim();
+                        if (title) setSessions((prev) => prev.map((item) => (item.id === s.id ? { ...item, title } : item)));
+                        setRenamingSessionId('');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          const title = renameDraft.trim();
+                          if (title) setSessions((prev) => prev.map((item) => (item.id === s.id ? { ...item, title } : item)));
+                          setRenamingSessionId('');
+                        } else if (e.key === 'Escape') {
+                          setRenamingSessionId('');
+                        }
+                      }}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      title={`${s.title} (${s.model}) · 双击重命名`}
+                      onClick={() => void switchSession(s)}
+                      onDoubleClick={() => {
+                        setRenamingSessionId(s.id);
+                        setRenameDraft(s.title);
+                      }}
+                    >
+                      <span>{s.title}</span>
+                    </button>
+                  )}
                   <button type="button" className="s-preset-remove" title={t.common.remove} aria-label={`${t.common.remove} ${s.title}`} onClick={() => void deleteSession(s.id)}>
                     <UiIcon name="close" size={12} />
                   </button>

@@ -1202,6 +1202,11 @@
 .s-log.warning { color: var(--warning-ink); }
 .s-log.success { color: var(--success-ink); }
 .s-log.debug { color: var(--code-muted); }
+.s-log-mark { background: color-mix(in srgb, var(--warning) 32%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; }
+.s-log-badges { display: inline-flex; align-items: center; gap: 6px; }
+.simple-app .s-log-badges button { min-height: 22px; height: 22px; padding: 0 8px; font-size: 11px; border-radius: 999px; }
+.s-session-search { width: 100%; min-height: 28px; height: 28px; padding: 0 9px; font-size: 11.5px; }
+.s-session-rename { flex: 1; min-width: 0; min-height: 26px; height: 26px; padding: 0 7px; font-size: 12px; }
 /* ============================================================================
    Chat Playground Studio
    ============================================================================ */

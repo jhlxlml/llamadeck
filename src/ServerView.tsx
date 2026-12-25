@@ -1,9 +1,10 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { InstancePoolSnapshot, Model, Preset, ServerSlot, ServerState, SystemStats } from './types';
 import UiIcon from './UiIcon';
-import RuntimeLogs, { type LogLevelFilter } from './RuntimeLogs';
+import RuntimeLogs, { logLineLevel, type LogLevelFilter } from './RuntimeLogs';
 import { serviceStatus } from './runtime-status';
-import { runtimeSpeed } from './runtime-log-store';
+import { runtimeLogs, runtimeSpeed } from './runtime-log-store';
+import { diagnoseFailure } from './startup-diagnostics';
 import { useI18n } from './i18n-context';
 
 const formatMB = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
@@ -65,6 +66,22 @@ export default function ServerView({
   const [logKeyword, setLogKeyword] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
   const liveSpeed = useSyncExternalStore(runtimeSpeed.subscribe, runtimeSpeed.getSnapshot, runtimeSpeed.getSnapshot);
+  const rawLogs = useSyncExternalStore(runtimeLogs.subscribe, runtimeLogs.getSnapshot, runtimeLogs.getSnapshot);
+  const logStats = useMemo(() => {
+    let errors = 0;
+    let warnings = 0;
+    const lines = rawLogs ? rawLogs.split(/\r?\n/) : [];
+    for (const line of lines) {
+      const lv = logLineLevel(line);
+      if (lv === 'error') errors += 1;
+      else if (lv === 'warning') warnings += 1;
+    }
+    const tail = lines.slice(-60).join('\n');
+    const liveDiag = errors > 0 && /out of memory|cudaMalloc|failed to allocate|cublas|slot.*full|jinja|chat template/i.test(tail)
+      ? diagnoseFailure(tail)
+      : null;
+    return { errors, warnings, liveDiag };
+  }, [rawLogs]);
 
   const handleCopy = (key: string, text: string, label: string) => {
     onCopy(text, label);
@@ -344,16 +361,19 @@ export default function ServerView({
         </section>
       )}
 
-      {state.status === 'failed' && diagnostic && (
-        <section className={`s-startup-diagnostic ${diagnostic.code}`}>
-          <div className="s-diagnostic-icon"><UiIcon name="alert" size={16} /></div>
-          <div>
-            <b>{diagnostic.title}</b>
-            <p>{diagnostic.detail}</p>
-            <small>{diagnostic.action}</small>
-          </div>
-        </section>
-      )}
+      {(state.status === 'failed' && diagnostic ? diagnostic : logStats.liveDiag) && (() => {
+        const activeDiag = (state.status === 'failed' && diagnostic) || logStats.liveDiag!;
+        return (
+          <section className={`s-startup-diagnostic ${activeDiag.code}`}>
+            <div className="s-diagnostic-icon"><UiIcon name="alert" size={16} /></div>
+            <div>
+              <b>{activeDiag.title}</b>
+              <p>{activeDiag.detail}</p>
+              <small>{activeDiag.action}</small>
+            </div>
+          </section>
+        );
+      })()}
 
       <section className="s-console">
         <div className="s-console-head">
@@ -361,6 +381,30 @@ export default function ServerView({
             <UiIcon name="terminal" size={15} />
             {t.server.runtimeLogs}
           </span>
+          {(logStats.errors > 0 || logStats.warnings > 0) && (
+            <span className="s-log-badges">
+              {logStats.errors > 0 && (
+                <button
+                  type="button"
+                  className={`s-tag danger ${logFilter === 'error' ? 'active' : ''}`}
+                  title="仅看错误日志"
+                  onClick={() => setLogFilter(logFilter === 'error' ? 'all' : 'error')}
+                >
+                  错误 {logStats.errors}
+                </button>
+              )}
+              {logStats.warnings > 0 && (
+                <button
+                  type="button"
+                  className={`s-tag fit-offload ${logFilter === 'warn' ? 'active' : ''}`}
+                  title="仅看告警与错误日志"
+                  onClick={() => setLogFilter(logFilter === 'warn' ? 'all' : 'warn')}
+                >
+                  告警 {logStats.warnings}
+                </button>
+              )}
+            </span>
+          )}
           <span className="s-log-filters">
             <input
               type="search"
