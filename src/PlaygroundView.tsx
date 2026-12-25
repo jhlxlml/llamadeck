@@ -167,7 +167,7 @@ export default function PlaygroundView({
   const [systemPrompt, setSystemPrompt] = useState(() => loadSessions()[0]?.systemPrompt || '');
   const [temperature, setTemperature] = useState(() => preset.temperature ?? 0.7);
   const [topP, setTopP] = useState(0.95);
-  const [maxTokens, setMaxTokens] = useState(4096);
+  const [maxTokens, setMaxTokens] = useState(16384);
   const [evalRunning, setEvalRunning] = useState(false);
   const [evalReport, setEvalReport] = useState<EvalSuiteReport | null>(null);
   const [evalModalOpen, setEvalModalOpen] = useState(false);
