@@ -11,12 +11,14 @@ export default function ModelToolsModal({
   models,
   onClose,
   onCompleted,
+  onUseOutput,
 }: {
   open: boolean;
   engines: Engine[];
   models: Model[];
   onClose: () => void;
   onCompleted: () => void;
+  onUseOutput?: (outputFile: string) => void;
 }) {
   const [mode, setMode] = useState<'quantize' | 'merge'>('quantize');
   const [engineId, setEngineId] = useState(() => engines.find((e) => e.valid)?.id || engines[0]?.id || '');
@@ -25,6 +27,7 @@ export default function ModelToolsModal({
   const [running, setRunning] = useState(false);
   const [logs, setLogs] = useState('');
   const [error, setError] = useState('');
+  const [lastOutput, setLastOutput] = useState('');
   const logRef = useRef<HTMLPreElement>(null);
 
   const primaryModels = models.filter((m) => (m.kind || 'model') === 'model');
@@ -57,12 +60,14 @@ export default function ModelToolsModal({
     setRunning(true);
     setError('');
     setLogs('');
+    setLastOutput('');
     try {
       const res =
         mode === 'quantize'
           ? await window.llama?.quantizeModel?.({ engineId, sourceFile, quantType })
           : await window.llama?.mergeModelShards?.({ engineId, sourceFile });
       if (res?.outputFile) {
+        setLastOutput(res.outputFile);
         toastStore.push(`处理完成：${res.outputFile.split(/[\\/]/).pop()}`, 'success');
         onCompleted();
       }
@@ -156,6 +161,25 @@ export default function ModelToolsModal({
             </button>
           )}
         </div>
+
+        {lastOutput && (
+          <div className="s-storage-notice" role="status">
+            <UiIcon name="check" size={14} />
+            <span style={{ flex: 1 }}>已生成：{lastOutput.split(/[\\/]/).pop()}</span>
+            {onUseOutput && (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  onUseOutput(lastOutput);
+                  onClose();
+                }}
+              >
+                设为主模型
+              </button>
+            )}
+          </div>
+        )}
 
         {logs && (
           <pre ref={logRef} className="s-update-notes">

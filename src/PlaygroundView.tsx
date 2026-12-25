@@ -19,6 +19,7 @@ import {
   type EvalSuiteReport,
 } from './utils/eval-suite';
 import EvalSuiteModal from './components/EvalSuiteModal';
+import PlaygroundArena from './components/PlaygroundArena';
 import { toastStore } from './toast-store';
 import { useI18n } from './i18n-context';
 
@@ -165,9 +166,18 @@ export default function PlaygroundView({
   });
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadSessions()[0]?.messages || []);
   const [systemPrompt, setSystemPrompt] = useState(() => loadSessions()[0]?.systemPrompt || '');
-  const [temperature, setTemperature] = useState(() => preset.temperature ?? 0.7);
-  const [topP, setTopP] = useState(0.95);
-  const [maxTokens, setMaxTokens] = useState(32768);
+  const [temperature, setTemperature] = useState(() => {
+    try { const p = JSON.parse(localStorage.getItem('llamadeck_playground_prefs_v1') || '{}'); if (typeof p.temperature === 'number') return p.temperature; } catch {}
+    return preset.temperature ?? 0.7;
+  });
+  const [topP, setTopP] = useState(() => {
+    try { const p = JSON.parse(localStorage.getItem('llamadeck_playground_prefs_v1') || '{}'); if (typeof p.topP === 'number') return p.topP; } catch {}
+    return 0.95;
+  });
+  const [maxTokens, setMaxTokens] = useState(() => {
+    try { const p = JSON.parse(localStorage.getItem('llamadeck_playground_prefs_v1') || '{}'); if (typeof p.maxTokens === 'number' && p.maxTokens >= 0) return p.maxTokens; } catch {}
+    return 32768;
+  });
   const [evalRunning, setEvalRunning] = useState(false);
   const [evalReport, setEvalReport] = useState<EvalSuiteReport | null>(null);
   const [evalModalOpen, setEvalModalOpen] = useState(false);
@@ -200,7 +210,16 @@ export default function PlaygroundView({
     });
   };
   const [dragOver, setDragOver] = useState(false);
-  const [thinkingMode, setThinkingMode] = useState<'auto' | 'on' | 'off'>('auto');
+  const [thinkingMode, setThinkingMode] = useState<'auto' | 'on' | 'off'>(() => {
+    try { const p = JSON.parse(localStorage.getItem('llamadeck_playground_prefs_v1') || '{}'); if (p.thinkingMode === 'on' || p.thinkingMode === 'off') return p.thinkingMode; } catch {}
+    return 'auto';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('llamadeck_playground_prefs_v1', JSON.stringify({ temperature, topP, maxTokens, thinkingMode }));
+    } catch {}
+  }, [temperature, topP, maxTokens, thinkingMode]);
   const [jsonMode, setJsonMode] = useState(false);
   const [jsonSchemaText, setJsonSchemaText] = useState(defaultJsonSchema);
   const [toolsMode, setToolsMode] = useState(false);
@@ -1064,73 +1083,25 @@ export default function PlaygroundView({
       </div>
 
       {viewMode === 'arena' ? (
-        <div className="s-arena">
-          <div className="s-arena-grid">
-            {[
-              { label: '模型 A', target: arenaTargetA, setTarget: setArenaTargetA, temp: arenaTempA, setTemp: setArenaTempA, res: arenaResA, other: arenaResB },
-              { label: '模型 B', target: arenaTargetB, setTarget: setArenaTargetB, temp: arenaTempB, setTemp: setArenaTempB, res: arenaResB, other: arenaResA },
-            ].map((pane) => {
-              const faster = pane.res.metrics && pane.other.metrics && pane.res.metrics.tps > pane.other.metrics.tps;
-              return (
-                <div key={pane.label} className={`s-arena-col ${faster ? 'winner' : ''}`}>
-                  <div className="s-arena-col-head">
-                    <strong>{pane.label}</strong>
-                    <select value={pane.target} onChange={(e) => pane.setTarget(e.target.value)} aria-label={pane.label}>
-                      {arenaOptions.map((opt) => (
-                        <option key={opt.key} value={opt.key}>{opt.label}</option>
-                      ))}
-                    </select>
-                    <label className="s-chat-param" title="温度">
-                      <span>T</span>
-                      <input type="number" step="0.1" min="0" max="2" value={pane.temp} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) pane.setTemp(v); }} />
-                    </label>
-                    {pane.res.content && (
-                      <button type="button" className="s-icon-btn-sm" title={`复制${pane.label}结果`} aria-label={`复制${pane.label}结果`} onClick={() => void copyReply(pane.res.content)}>
-                        <UiIcon name="copy" size={13} />
-                      </button>
-                    )}
-                  </div>
-                  <div className="s-arena-body">
-                    {pane.res.content ? <MarkdownView text={pane.res.content} /> : <span className="s-arena-placeholder">{arenaRunning ? '生成中…' : '输入下方提示词开始并行对比'}</span>}
-                    {pane.res.error && <p className="s-command-error">{pane.res.error}</p>}
-                  </div>
-                  {pane.res.metrics && (
-                    <div className="s-chat-metrics">
-                      <span className={`s-metric-pill ${pane.res.metrics.ttftMs < 400 ? 'cool' : pane.res.metrics.ttftMs < 1500 ? 'warm' : 'hot'}`}>
-                        TTFT {pane.res.metrics.ttftMs} ms
-                      </span>
-                      <span className="s-metric-pill accent">{pane.res.metrics.tps} tok/s</span>
-                      {faster && <span className="s-metric-pill cool">更快</span>}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <div className="s-chat-composer">
-            <textarea
-              rows={2}
-              value={arenaPrompt}
-              onChange={(e) => setArenaPrompt(e.target.value)}
-              placeholder="输入同一条 Prompt 同时发给模型 A 与模型 B 对比效果与速度（Enter 发送）"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void runArena();
-                }
-              }}
-            />
-            {arenaRunning ? (
-              <button type="button" className="s-icon-btn danger" title={t.common.stop} aria-label={t.common.stop} onClick={() => void abort()}>
-                <UiIcon name="stop" size={16} />
-              </button>
-            ) : (
-              <button type="button" className="s-icon-btn primary" title="并行发送对比" aria-label="并行发送对比" disabled={!arenaPrompt.trim()} onClick={() => void runArena()}>
-                <UiIcon name="send" size={16} />
-              </button>
-            )}
-          </div>
-        </div>
+        <PlaygroundArena
+          options={arenaOptions}
+          targetA={arenaTargetA}
+          setTargetA={setArenaTargetA}
+          targetB={arenaTargetB}
+          setTargetB={setArenaTargetB}
+          tempA={arenaTempA}
+          setTempA={setArenaTempA}
+          tempB={arenaTempB}
+          setTempB={setArenaTempB}
+          resA={arenaResA}
+          resB={arenaResB}
+          prompt={arenaPrompt}
+          setPrompt={setArenaPrompt}
+          running={arenaRunning}
+          onRun={() => void runArena()}
+          onAbort={() => void abort()}
+          onCopyReply={(text) => void copyReply(text)}
+        />
       ) : (
       <div className="s-chat-workspace">
       <div className="s-chat-main">
