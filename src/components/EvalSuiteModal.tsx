@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import UiIcon from '../UiIcon';
 import {
   clearEvalHistory,
@@ -36,6 +36,10 @@ export default function EvalSuiteModal({
 }) {
   const [tab, setTab] = useState<'cases' | 'history'>(initialTab);
   const [expandedId, setExpandedId] = useState<string>('');
+
+  useEffect(() => {
+    if (open) setTab(initialTab);
+  }, [open, initialTab]);
   const [title, setTitle] = useState('');
   const [dimension, setDimension] = useState('自定义');
   const [prompt, setPrompt] = useState('');

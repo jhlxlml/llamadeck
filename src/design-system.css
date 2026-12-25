@@ -2086,16 +2086,10 @@
   background: var(--glass-popover);
 }
 @keyframes s-modal-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-.s-model-modal > section { animation: s-modal-in 0.14s ease-out; }
+.s-model-modal > section { animation: s-modal-in 0.1s ease-out; }
 .s-param-row { transition: background-color 0.14s ease, border-color 0.14s ease; }
 .s-param-row:hover { border-color: var(--line-strong); }
 .simple-app button.is-copied { border-color: color-mix(in srgb, var(--success) 42%, var(--line)); background: var(--success-soft); color: var(--success-ink); }
@@ -2291,10 +2285,14 @@
 .s-main.s-main-immersive .s-chat-offline { height: 100%; justify-content: center; align-items: center; padding: 36px 24px; }
 .s-chat-offline-meta { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 2px 0 6px; }
 .s-chat-offline-meta .s-tag { display: inline-flex; align-items: center; gap: 5px; }
-.s-chat-top { -webkit-app-region: drag; padding-bottom: 8px; gap: 10px; }
+.s-chat-top { -webkit-app-region: drag; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-bottom: 8px; gap: 8px 12px; }
 .s-chat-top :is(button, select, input) { -webkit-app-region: no-drag; }
-.s-chat-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
-.s-chat-model-short { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
+.s-chat-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 260px; overflow: hidden; }
+.s-chat-title-wrap > .s-tag { flex-shrink: 0; white-space: nowrap; }
+.s-chat-title-wrap > .s-mode-switch { flex-shrink: 0; }
+.s-chat-title-wrap > .s-section-title { min-width: 0; flex: 1 1 auto; overflow: hidden; }
+.s-chat-model-short { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.s-chat-top-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
 .s-chat-workspace { display: flex; gap: 12px; flex: 1; min-height: 0; overflow: hidden; }
 .s-chat-main { display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 0; min-height: 0; }
 .s-chat-main .s-chat-composer textarea { min-height: 40px; max-height: 140px; padding: 8px 11px; }

@@ -1715,7 +1715,6 @@ export default function PlaygroundView({
         onClose={() => setPromptLibOpen(false)}
       />
       <EvalSuiteModal
-        key={evalModalTab}
         open={evalModalOpen}
         initialTab={evalModalTab}
         customCases={customEvalCases}
