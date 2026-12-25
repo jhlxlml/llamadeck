@@ -37,6 +37,7 @@ function normalizePreset(value) {
     name: text(source.name, '未命名配置'),
     ...(source.pinned === true ? { pinned: true } : {}),
     launchMode: source.launchMode === 'router' ? 'router' : 'single',
+    ...(source.serviceRole === 'embeddings' || source.serviceRole === 'rerank' ? { serviceRole: source.serviceRole } : {}),
     modelsDir: text(source.modelsDir),
     modelsMax: Number.isInteger(Number(source.modelsMax)) && Number(source.modelsMax) > 0 ? Number(source.modelsMax) : 2,
     modelPath: text(source.modelPath),

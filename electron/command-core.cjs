@@ -95,6 +95,11 @@ function buildServerArguments(preset) {
   } else if (preset.modelPath) {
     args.push('-m', preset.modelPath);
   }
+  if (preset.serviceRole === 'embeddings' && !officialArgs['--embeddings']?.enabled) {
+    args.push('--embeddings');
+  } else if (preset.serviceRole === 'rerank' && !officialArgs['--reranking']?.enabled) {
+    args.push('--reranking');
+  }
   for (const [flag, value] of [
     ['--ctx-size', preset.contextSize],
     ['--gpu-layers', preset.gpuLayers],

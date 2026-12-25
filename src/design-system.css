@@ -2150,6 +2150,11 @@
 /* Visual Layer Plan (LocModel-inspired VRAM/RAM split) */
 .s-progress-fill.spill { background: repeating-linear-gradient(-45deg, var(--warning), var(--warning) 4px, color-mix(in srgb, var(--warning) 55%, transparent) 4px, color-mix(in srgb, var(--warning) 55%, transparent) 8px); }
 .s-layer-plan { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+.s-maxctx-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.s-maxctx-label { font-size: 11px; font-weight: 600; color: var(--muted); }
+.s-maxctx-chips { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.s-embed-panel { display: flex; flex-direction: column; gap: 12px; flex: 1; overflow-y: auto; padding: 4px 2px; }
+.s-traffic-card { margin-top: var(--section-gap); display: flex; flex-direction: column; gap: 10px; }
 .s-layer-pill { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; color: var(--text); }
 .s-layer-pill.full-gpu { color: var(--success-ink); }
 .s-layer-pill.hybrid { color: var(--warning-ink); }

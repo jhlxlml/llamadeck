@@ -10,10 +10,24 @@ export type LiveSpeed = {
   updatedAt?: number;
 };
 
+export type ApiTrafficEntry = {
+  id: string;
+  at: number;
+  method: string;
+  path: string;
+  status: number;
+  promptTokens?: number;
+  evalTokens?: number;
+  evalTps?: number;
+};
+
 let snapshot = '';
 let speed: LiveSpeed = {};
+let traffic: ApiTrafficEntry[] = [];
 const listeners = new Set<() => void>();
 const speedListeners = new Set<() => void>();
+const trafficListeners = new Set<() => void>();
+let lastPromptTokens = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 function parseSpeed(chunk: string) {
@@ -21,6 +35,7 @@ function parseSpeed(chunk: string) {
   const promptMatch = chunk.match(/prompt eval time\s*=\s*[0-9.]+\s*ms\s*\/\s*(\d+)\s*(?:tokens|runs).*?\(\s*(?:[0-9.]+\s*ms per token,\s*)?([0-9]+(?:\.[0-9]+)?)\s*tokens per second/i);
   if (promptMatch) {
     const promptTokens = Number(promptMatch[1]) || 0;
+    lastPromptTokens = promptTokens;
     speed = {
       ...speed,
       promptTps: Number(promptMatch[2]),
@@ -45,7 +60,32 @@ function parseSpeed(chunk: string) {
       updatedAt: Date.now(),
     };
     changed = true;
+    // Attach eval metrics to the most recent pending API call if within 3s
+    if (traffic.length && Date.now() - traffic[0].at < 3000 && !traffic[0].evalTps) {
+      traffic = [{ ...traffic[0], promptTokens: lastPromptTokens || traffic[0].promptTokens, evalTokens, evalTps }, ...traffic.slice(1)];
+      trafficListeners.forEach((l) => l());
+    }
   }
+  // Parse llama-server HTTP request log lines (e.g. "request: POST /v1/chat/completions 127.0.0.1 200")
+  const reqRegex = /\b(GET|POST|PUT|DELETE)\s+(\/[^\s"']+)\s+(?:[\d.:a-fA-F]+\s+)?(\d{3})\b/g;
+  let reqMatch: RegExpExecArray | null;
+  let trafficChanged = false;
+  while ((reqMatch = reqRegex.exec(chunk)) !== null) {
+    const reqPath = reqMatch[2];
+    if (reqPath === '/health' || reqPath === '/slots') continue;
+    traffic = [
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        at: Date.now(),
+        method: reqMatch[1],
+        path: reqPath,
+        status: Number(reqMatch[3]),
+      },
+      ...traffic,
+    ].slice(0, 40);
+    trafficChanged = true;
+  }
+  if (trafficChanged) trafficListeners.forEach((l) => l());
   const acceptPctMatch = chunk.match(/(?:accept(?:ed|ance)?(?:\s+rate)?\s*[:=]\s*|\()([0-9]+(?:\.[0-9]+)?)\s*%/i);
   const draftContext = /(?:draft|speculat)/i.test(chunk);
   if (draftContext && acceptPctMatch) {
@@ -81,8 +121,24 @@ export const runtimeLogs = {
     timer = undefined;
     snapshot = '';
     speed = {};
+    traffic = [];
     listeners.forEach((listener) => listener());
     speedListeners.forEach((listener) => listener());
+    trafficListeners.forEach((listener) => listener());
+  },
+};
+
+export const runtimeTraffic = {
+  getSnapshot: () => traffic,
+  subscribe(listener: () => void) {
+    trafficListeners.add(listener);
+    return () => {
+      trafficListeners.delete(listener);
+    };
+  },
+  clear() {
+    traffic = [];
+    trafficListeners.forEach((listener) => listener());
   },
 };
 

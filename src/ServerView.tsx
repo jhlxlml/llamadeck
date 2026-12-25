@@ -3,7 +3,7 @@ import type { InstancePoolSnapshot, Model, Preset, ServerSlot, ServerState, Syst
 import UiIcon from './UiIcon';
 import RuntimeLogs, { logLineLevel, type LogLevelFilter } from './RuntimeLogs';
 import { serviceStatus } from './runtime-status';
-import { runtimeLogs, runtimeSpeed } from './runtime-log-store';
+import { runtimeLogs, runtimeSpeed, runtimeTraffic } from './runtime-log-store';
 import { diagnoseFailure } from './startup-diagnostics';
 import { useI18n } from './i18n-context';
 
@@ -66,6 +66,7 @@ export default function ServerView({
   const [logKeyword, setLogKeyword] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
   const liveSpeed = useSyncExternalStore(runtimeSpeed.subscribe, runtimeSpeed.getSnapshot, runtimeSpeed.getSnapshot);
+  const apiTraffic = useSyncExternalStore(runtimeTraffic.subscribe, runtimeTraffic.getSnapshot, runtimeTraffic.getSnapshot);
   const rawLogs = useSyncExternalStore(runtimeLogs.subscribe, runtimeLogs.getSnapshot, runtimeLogs.getSnapshot);
   const logStats = useMemo(() => {
     let errors = 0;
@@ -374,6 +375,44 @@ export default function ServerView({
           </section>
         );
       })()}
+
+      {apiTraffic.length > 0 && (
+        <section className="s-card s-traffic-card">
+          <div className="s-section-heading">
+            <h2 className="s-section-title">
+              <UiIcon name="activity" size={15} />
+              API 请求观测 ({apiTraffic.length})
+            </h2>
+            <button type="button" className="s-inline-link" onClick={() => runtimeTraffic.clear()}>清空记录</button>
+          </div>
+          <div className="s-md-table-wrap">
+            <table className="s-md-table">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>接口</th>
+                  <th>状态</th>
+                  <th>Token / 吞吐</th>
+                </tr>
+              </thead>
+              <tbody>
+                {apiTraffic.slice(0, 10).map((item) => (
+                  <tr key={item.id}>
+                    <td>{new Date(item.at).toLocaleTimeString()}</td>
+                    <td><code>{item.method} {item.path}</code></td>
+                    <td><span className={`s-tag ${item.status < 400 ? 'fit-optimal' : 'danger'}`}>{item.status}</span></td>
+                    <td>
+                      {item.evalTps
+                        ? `${item.promptTokens ? `P:${item.promptTokens} · ` : ''}G:${item.evalTokens || 0} · ${item.evalTps} tok/s`
+                        : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section className="s-console">
         <div className="s-console-head">

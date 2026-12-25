@@ -56,6 +56,8 @@ declare global {
       onPool?: (callback: (snapshot: InstancePoolSnapshot) => void) => () => void;
       chatStart?: (value: { id: string; instanceId?: string; model?: string; messages: { role: 'system' | 'user' | 'assistant'; content: string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] }[]; temperature?: number; topP?: number; maxTokens?: number; responseFormat?: Record<string, unknown>; tools?: Record<string, unknown>[]; enableThinking?: boolean }) => Promise<{ id: string }>;
       chatAbort?: () => Promise<boolean>;
+      serverEmbeddings?: (value: { instanceId?: string; model?: string; input: string[] }) => Promise<{ vectors: number[][]; dim: number; elapsedMs: number }>;
+      serverRerank?: (value: { instanceId?: string; model?: string; query: string; documents: string[] }) => Promise<{ results: { index: number; score: number }[]; elapsedMs: number }>;
       listServerModels?: () => Promise<string[]>;
       serverSlots?: () => Promise<ServerSlot[]>;
       listBenchmarks?: () => Promise<BenchmarkRecord[]>;

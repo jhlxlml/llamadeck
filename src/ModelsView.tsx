@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Engine, HardwareSnapshot, Model, ModelCheckResult, ModelMeta } from './types';
+import type { Engine, HardwareSnapshot, Model, ModelCheckResult, ModelMeta, Preset } from './types';
 import UiIcon, { type UiIconName } from './UiIcon';
 import { useI18n } from './i18n-context';
 import ModelDownloaderModal from './ModelDownloaderModal';
 import ModelToolsModal from './ModelToolsModal';
+import MatrixBenchmarkModal from './components/MatrixBenchmarkModal';
 import { confirmDialog } from './confirm-dialog';
 import { toastStore } from './toast-store';
 import { groupModelsByFamily } from './asset-matcher';
@@ -13,9 +14,9 @@ import type { BenchmarkRecord } from './types';
 
 type CheckResult = ModelCheckResult;
 const formatSize = (size: number) => size >= 1073741824 ? `${(size / 1073741824).toFixed(2)} GB` : `${(size / 1048576).toFixed(1)} MB`;
-type Props = { models: Model[]; engines?: Engine[]; hardware?: HardwareSnapshot | null; query: string; directories: string[]; defaultDownloadDir?: string; loading?: boolean; modelMeta?: Record<string, ModelMeta>; onQuery: (value: string) => void; onAddDirectory: () => void; onScan: () => void; onRemoveDirectory: (directory: string) => void; onUse: (model: Model) => void; onUseAndStart?: (model: Model) => void; onToggleFavorite: (model: Model) => void; onUpdateMeta?: (path: string, meta: ModelMeta) => void; onCheck: (model: Model) => Promise<CheckResult> };
+type Props = { models: Model[]; engines?: Engine[]; activeEngineId?: string; basePreset?: Preset; hardware?: HardwareSnapshot | null; query: string; directories: string[]; defaultDownloadDir?: string; loading?: boolean; modelMeta?: Record<string, ModelMeta>; onQuery: (value: string) => void; onAddDirectory: () => void; onScan: () => void; onRemoveDirectory: (directory: string) => void; onUse: (model: Model) => void; onUseAndStart?: (model: Model) => void; onToggleFavorite: (model: Model) => void; onUpdateMeta?: (path: string, meta: ModelMeta) => void; onCheck: (model: Model) => Promise<CheckResult> };
 
-export default function ModelsView({ models, engines = [], hardware = null, query, directories, defaultDownloadDir, loading = false, modelMeta = {}, onQuery, onAddDirectory, onScan, onRemoveDirectory, onUse, onUseAndStart, onToggleFavorite, onUpdateMeta, onCheck }: Props) {
+export default function ModelsView({ models, engines = [], activeEngineId, basePreset, hardware = null, query, directories, defaultDownloadDir, loading = false, modelMeta = {}, onQuery, onAddDirectory, onScan, onRemoveDirectory, onUse, onUseAndStart, onToggleFavorite, onUpdateMeta, onCheck }: Props) {
   const { t } = useI18n();
   const [visibleCount, setVisibleCount] = useState(80);
   const [kindFilter, setKindFilter] = useState<'all' | Model['kind']>('all');
@@ -36,6 +37,7 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
   const [detail, setDetail] = useState<{ model: Model; check?: CheckResult; loading: boolean } | null>(null);
   const [downloaderOpen, setDownloaderOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [matrixOpen, setMatrixOpen] = useState(false);
   const [benchList, setBenchList] = useState<BenchmarkRecord[]>([]);
   const evalList = useMemo(() => loadEvalHistory(), []);
 
@@ -206,6 +208,7 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
         <select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} aria-label={t.models.sortLabel}><option value="default">{t.models.sortDefault}</option><option value="size-desc">{t.models.sortSizeDesc}</option><option value="size-asc">{t.models.sortSizeAsc}</option><option value="name">{t.models.sortName}</option></select>
       </div>
       <div className="s-toolbar-actions">
+        <button type="button" className="s-toolbar-action s-icon-btn" title="多模型全自动矩阵压测" aria-label="多模型全自动矩阵压测" onClick={() => setMatrixOpen(true)}><UiIcon name="activity" size={16} /></button>
         <button type="button" className="s-toolbar-action s-icon-btn" title={t.models.toolbox} aria-label={t.models.toolbox} onClick={() => setToolsOpen(true)}><UiIcon name="wrench" size={16} /></button>
         <button type="button" className="s-toolbar-action s-icon-btn" title={t.models.onlineDownload} aria-label={t.models.onlineDownload} onClick={() => setDownloaderOpen(true)}><UiIcon name="download" size={16} /></button>
         <button type="button" className="s-toolbar-action s-icon-btn" title={t.models.addDir} aria-label={t.models.addDir} onClick={onAddDirectory}><UiIcon name="folder-plus" size={16} /></button>
@@ -358,6 +361,16 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
       onClose={() => setToolsOpen(false)}
       onCompleted={onScan}
       onUseOutput={(outputFile) => onUse({ path: outputFile, name: outputFile.split(/[\\/]/).pop() || outputFile, kind: 'model', size: 0, favorite: false })}
+    />
+    <MatrixBenchmarkModal
+      open={matrixOpen}
+      models={models}
+      activeEngine={engines.find((e) => e.id === activeEngineId) || engines.find((e) => e.valid)}
+      basePreset={basePreset}
+      onClose={() => {
+        setMatrixOpen(false);
+        window.llama?.listBenchmarks?.().then(setBenchList).catch(() => {});
+      }}
     />
   </>;
 }

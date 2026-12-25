@@ -20,6 +20,7 @@ import {
 } from './utils/eval-suite';
 import EvalSuiteModal from './components/EvalSuiteModal';
 import PlaygroundArena from './components/PlaygroundArena';
+import EmbedRerankPanel from './components/EmbedRerankPanel';
 import { toastStore } from './toast-store';
 import { useI18n } from './i18n-context';
 
@@ -148,7 +149,7 @@ export default function PlaygroundView({
   onSelectInstance?: (id: string) => void;
 }) {
   const { t } = useI18n();
-  const [viewMode, setViewMode] = useState<'chat' | 'arena'>('chat');
+  const [viewMode, setViewMode] = useState<'chat' | 'arena' | 'embed'>('chat');
   const [arenaPrompt, setArenaPrompt] = useState('');
   const [arenaRunning, setArenaRunning] = useState(false);
   const [arenaTargetA, setArenaTargetA] = useState('');
@@ -1068,6 +1069,9 @@ export default function PlaygroundView({
             <button type="button" role="tab" aria-selected={viewMode === 'arena'} className={viewMode === 'arena' ? 'active' : ''} onClick={() => setViewMode('arena')}>
               {t.chat.modeArena}
             </button>
+            <button type="button" role="tab" aria-selected={viewMode === 'embed'} className={viewMode === 'embed' ? 'active' : ''} onClick={() => setViewMode('embed')}>
+              向量 / 重排
+            </button>
           </div>
         </div>
         <div className="s-chat-top-actions">
@@ -1146,7 +1150,9 @@ export default function PlaygroundView({
         </div>
       </div>
 
-      {viewMode === 'arena' ? (
+      {viewMode === 'embed' ? (
+        <EmbedRerankPanel modelName={modelName} instanceId={pool?.activeId} disabled={isOffline} />
+      ) : viewMode === 'arena' ? (
         <PlaygroundArena
           options={arenaOptions}
           targetA={arenaTargetA}

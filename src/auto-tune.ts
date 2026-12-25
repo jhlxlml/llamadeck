@@ -412,3 +412,66 @@ export function evaluateConcurrencyLimit(
 
   return { maxRecommended, configuredParallel, kvPerSlotMB, reason, warning };
 }
+
+export type MaxContextOption = {
+  kvType: 'f16' | 'q8_0' | 'q4_0';
+  label: string;
+  maxCtx: number;
+  ctxLabel: string;
+  estTotalGB: number;
+};
+
+const CTX_TIERS = [4096, 8192, 16384, 32768, 65536, 131072, 196608, 262144, 524288, 1048576];
+
+export function computeMaxContextOptions(
+  model: Model | undefined,
+  hardware: HardwareSnapshot | null | undefined,
+  preset: Pick<Preset, 'parallel' | 'officialArgs'>,
+): MaxContextOption[] {
+  if (!model || !hardware) return [];
+  const totalVramMB = (hardware.gpus || []).reduce((sum, g) => sum + Math.max(0, g.memTotalMB || 0), 0);
+  const freeVramMB = (hardware.gpus || []).reduce((sum, g) => sum + Math.max(0, (g.memTotalMB || 0) - (g.memUsedMB || 0)), 0);
+  const availVramMB = totalVramMB > 0 ? Math.max(freeVramMB, Math.round(totalVramMB * 0.85)) : 0;
+  const budgetMB = availVramMB > 0 ? Math.max(0, availVramMB - 650) : Math.max(0, Math.round((hardware.memory?.freeMB || 0) * 0.72));
+  if (budgetMB <= 0) return [];
+
+  const modelCap = model.contextLength && model.contextLength >= 4096 ? model.contextLength : 1048576;
+  const fmtCtx = (n: number) => (n >= 1048576 ? '1M' : `${Math.round(n / 1024)}K`);
+
+  const kvModes: { kvType: 'f16' | 'q8_0' | 'q4_0'; label: string }[] = [
+    { kvType: 'f16', label: 'FP16 KV' },
+    { kvType: 'q8_0', label: 'Q8_0 KV' },
+    { kvType: 'q4_0', label: 'Q4_0 KV' },
+  ];
+
+  const results: MaxContextOption[] = [];
+  for (const mode of kvModes) {
+    let bestCtx = 0;
+    let bestTotalMB = 0;
+    for (const tier of CTX_TIERS) {
+      if (tier > modelCap) break;
+      const officialArgs = {
+        ...preset.officialArgs,
+        '--cache-type-k': { enabled: mode.kvType !== 'f16', value: mode.kvType },
+        '--cache-type-v': { enabled: mode.kvType !== 'f16', value: mode.kvType },
+      };
+      const est = computeMemoryEstimate(model, { contextSize: tier, parallel: preset.parallel, officialArgs });
+      if (est.totalMB <= budgetMB) {
+        bestCtx = tier;
+        bestTotalMB = est.totalMB;
+      } else {
+        break;
+      }
+    }
+    if (bestCtx > 0) {
+      results.push({
+        kvType: mode.kvType,
+        label: mode.label,
+        maxCtx: bestCtx,
+        ctxLabel: fmtCtx(bestCtx),
+        estTotalGB: Number((bestTotalMB / 1024).toFixed(1)),
+      });
+    }
+  }
+  return results;
+}

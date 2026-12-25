@@ -70,6 +70,77 @@ function registerChatIpc({ ipcMain, ensure, pool, getServer, getLastApiKey, loca
     return true;
   });
 
+  const localServerPost = (pathname, payload, instanceId) => new Promise((resolve, reject) => {
+    const targetState = instanceId ? pool.snapshot().instances[String(instanceId)] : getServer();
+    if (!targetState || targetState.status !== 'ready' || !targetState.endpoint) {
+      reject(Error('服务尚未就绪，请先启动模型服务。'));
+      return;
+    }
+    const endpoint = new URL(targetState.endpoint);
+    const body = JSON.stringify(payload);
+    const apiKey = targetState.preset?.apiKey || getLastApiKey();
+    const startedAt = Date.now();
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: Number(endpoint.port) || 80,
+        path: pathname,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+        },
+        timeout: 30000,
+      },
+      (res) => {
+        let raw = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => { raw += chunk; });
+        res.on('end', () => {
+          if (res.statusCode !== 200) {
+            reject(Error(`HTTP ${res.statusCode}: ${raw.slice(0, 260)}`));
+            return;
+          }
+          try {
+            resolve({ data: JSON.parse(raw), elapsedMs: Date.now() - startedAt });
+          } catch (err) {
+            reject(err);
+          }
+        });
+      },
+    );
+    req.on('timeout', () => { req.destroy(); reject(Error('请求超时')); });
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+
+  ipcMain.handle('server:embeddings', async (_event, input) => {
+    const texts = Array.isArray(input?.input) ? input.input.map(String) : [String(input?.input || '')];
+    const { data, elapsedMs } = await localServerPost(
+      '/v1/embeddings',
+      { model: String(input?.model || 'local-model'), input: texts },
+      input?.instanceId,
+    );
+    const vectors = Array.isArray(data?.data) ? data.data.map((d) => (Array.isArray(d?.embedding) ? d.embedding : [])) : [];
+    return { vectors, dim: vectors[0]?.length || 0, elapsedMs };
+  });
+
+  ipcMain.handle('server:rerank', async (_event, input) => {
+    const query = String(input?.query || '');
+    const documents = Array.isArray(input?.documents) ? input.documents.map(String) : [];
+    const { data, elapsedMs } = await localServerPost(
+      '/v1/rerank',
+      { model: String(input?.model || 'local-model'), query, documents },
+      input?.instanceId,
+    );
+    const results = Array.isArray(data?.results)
+      ? data.results.map((r) => ({ index: Number(r.index ?? 0), score: Number(r.relevance_score ?? r.score ?? 0) }))
+      : [];
+    return { results, elapsedMs };
+  });
+
   ipcMain.handle('server:chat-start', (_event, input) => {
     const targetState = input?.instanceId ? pool.snapshot().instances[String(input.instanceId)] : getServer();
     if (!targetState || targetState.status !== 'ready' || !targetState.endpoint) {

@@ -5,7 +5,7 @@ import OfficialParameters from './OfficialParameters';
 import ModelPicker from './ModelPicker';
 import UiIcon from './UiIcon';
 import { useI18n } from './i18n-context';
-import { computeAutoTuneRecommendation, computeLayerPlan, computeMemoryEstimate, evaluateHardwareFit } from './auto-tune';
+import { computeAutoTuneRecommendation, computeLayerPlan, computeMaxContextOptions, computeMemoryEstimate, evaluateHardwareFit } from './auto-tune';
 import { findMatchingDflash, findMatchingMmproj } from './asset-matcher';
 import { diffPresetFields } from './preset-diff';
 import { inferSpeculativeType } from './command-model';
@@ -279,6 +279,10 @@ export default function LaunchView({ preset, presets, dirty, engines, activeEngi
   const hwFit = evaluateHardwareFit(memEst, hardware);
   const gpuLayersEnabled = preset.officialArgs['--gpu-layers']?.enabled !== false;
   const layerPlan = computeLayerPlan(selectedModel, memEst, hardware, preset.gpuLayers, gpuLayersEnabled);
+  const maxCtxOptions = useMemo(
+    () => (selectedModel ? computeMaxContextOptions(selectedModel, hardware, preset) : []),
+    [selectedModel, hardware, preset],
+  );
   const applyAutoTune = () => {
     if (!selectedModel) return;
     const result = computeAutoTuneRecommendation(selectedModel, preset, hardware);
@@ -366,7 +370,27 @@ export default function LaunchView({ preset, presets, dirty, engines, activeEngi
                 <option key={tpl.id} value={tpl.id}>{tpl.label}</option>
               ))}
             </select>
-            <div className="s-mode-switch" role="tablist" aria-label="Launch mode">
+            <div className="s-mode-switch" role="tablist" aria-label="服务角色">
+            {(
+              [
+                ['chat', '对话生成'],
+                ['embeddings', 'Embedding'],
+                ['rerank', 'Reranker'],
+              ] as const
+            ).map(([role, label]) => (
+              <button
+                key={role}
+                type="button"
+                role="tab"
+                aria-selected={(preset.serviceRole || 'chat') === role}
+                className={(preset.serviceRole || 'chat') === role ? 'active' : ''}
+                onClick={() => onChange({ ...preset, serviceRole: role })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="s-mode-switch" role="tablist" aria-label="Launch mode">
             <button
               type="button"
               role="tab"
@@ -615,6 +639,36 @@ export default function LaunchView({ preset, presets, dirty, engines, activeEngi
                   <i className="dot-kv" />KV Cache
                   {layerPlan.ramSpillMB > 0 && <><i className="dot-ram" />RAM 溢出</>}
                 </span>
+              </div>
+            )}
+            {maxCtxOptions.length > 0 && (
+              <div className="s-maxctx-row">
+                <span className="s-maxctx-label">极限上下文推演</span>
+                <div className="s-maxctx-chips">
+                  {maxCtxOptions.map((opt) => (
+                    <button
+                      key={opt.kvType}
+                      type="button"
+                      className="s-ctx-chip"
+                      title={`点击一键套用 ${opt.label} + ${opt.maxCtx.toLocaleString()} 上下文（预计占用 ${opt.estTotalGB} GB）`}
+                      onClick={() => {
+                        const nextArgs = { ...preset.officialArgs };
+                        if (opt.kvType === 'f16') {
+                          nextArgs['--cache-type-k'] = { enabled: false, value: 'f16' };
+                          nextArgs['--cache-type-v'] = { enabled: false, value: 'f16' };
+                        } else {
+                          nextArgs['--cache-type-k'] = { enabled: true, value: opt.kvType };
+                          nextArgs['--cache-type-v'] = { enabled: true, value: opt.kvType };
+                          nextArgs['--flash-attn'] = { enabled: true, value: 'on' };
+                        }
+                        onChange({ ...preset, contextSize: opt.maxCtx, officialArgs: nextArgs });
+                        setTuneNote(`已套用 ${opt.label} 极限方案：上下文 ${opt.ctxLabel}（预计 ${opt.estTotalGB} GB）`);
+                      }}
+                    >
+                      {opt.label} · <strong>{opt.ctxLabel}</strong>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
             {tuneNote && <div className="s-tune-note"><UiIcon name="check" size={13} /><span>{tuneNote}</span></div>}
