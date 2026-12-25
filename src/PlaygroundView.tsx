@@ -881,6 +881,14 @@ export default function PlaygroundView({
     await runTurn('请接着上面未完成的内容继续输出，不要重复前文。', '', messages);
   };
 
+  const usedTok = useMemo(
+    () =>
+      messages.length > 0
+        ? estimateTokens(systemPrompt) + messages.reduce((sum, m) => sum + estimateTokens(m.docContext || m.content || ''), 0)
+        : 0,
+    [messages, systemPrompt],
+  );
+
   const isOffline = state.status !== 'ready';
   const hasAnyHistory = sessions.length > 0 || benchmarkHistory.length > 0 || evalHistory.length > 0;
 
@@ -965,13 +973,6 @@ export default function PlaygroundView({
 
   const shortModelName = (modelName.split(/[\\/]/).pop() || modelName).replace(/\.gguf$/i, '');
   const ctxLimit = Math.max(512, (state.preset || preset).contextSize || 4096);
-  const usedTok = useMemo(
-    () =>
-      messages.length > 0
-        ? estimateTokens(systemPrompt) + messages.reduce((sum, m) => sum + estimateTokens(m.docContext || m.content || ''), 0)
-        : 0,
-    [messages, systemPrompt],
-  );
   const ctxPct = Math.min(100, Math.round((usedTok / ctxLimit) * 100));
   const ctxTone = ctxPct >= 88 ? 'hot' : ctxPct >= 65 ? 'warm' : 'cool';
   const fmtTok = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
