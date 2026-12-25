@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Engine, Model, Preset, ServerState } from '../types';
 import UiIcon from '../UiIcon';
 import { useI18n } from '../i18n-context';
@@ -19,15 +19,36 @@ export default function EndpointSummaryCard({
 }) {
   const { t } = useI18n();
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
+  const [copiedLan, setCopiedLan] = useState(false);
+  const [lanIp, setLanIp] = useState('');
   const [guideOpen, setGuideOpen] = useState(false);
   const endpointHost = preset.host === '0.0.0.0' ? '127.0.0.1' : (preset.host || '127.0.0.1');
   const endpointBase = `http://${endpointHost}:${preset.port || 8080}`;
+  const lanBase = preset.host === '0.0.0.0' && lanIp ? `http://${lanIp}:${preset.port || 8080}` : '';
+
+  useEffect(() => {
+    if (preset.host !== '0.0.0.0' || lanIp) return;
+    window.llama?.getAppInfo?.().then((info) => {
+      if (info?.lanIps?.length) setLanIp(info.lanIps[0]);
+    }).catch(() => {});
+  }, [preset.host, lanIp]);
 
   const copyEndpoint = async () => {
     try {
       await navigator.clipboard.writeText(`${endpointBase}/v1`);
       setCopiedEndpoint(true);
       window.setTimeout(() => setCopiedEndpoint(false), 1400);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const copyLanEndpoint = async () => {
+    if (!lanBase) return;
+    try {
+      await navigator.clipboard.writeText(`${lanBase}/v1`);
+      setCopiedLan(true);
+      window.setTimeout(() => setCopiedLan(false), 1400);
     } catch {
       // ignore clipboard errors
     }
@@ -90,6 +111,23 @@ export default function EndpointSummaryCard({
         <span>{t.launch.endpointScope}</span>
         <strong>{preset.host === '0.0.0.0' ? t.launch.scopeLan : t.launch.scopeLocal}</strong>
       </div>
+      {lanBase && (
+        <div className="s-endpoint-row">
+          <span>局域网地址</span>
+          <div className="s-endpoint-val">
+            <code title={`${lanBase}/v1`}>{lanBase}/v1</code>
+            <button
+              type="button"
+              className={`s-endpoint-copy ${copiedLan ? 'is-copied' : ''}`}
+              title={copiedLan ? '已复制局域网地址' : '复制局域网 API 地址'}
+              aria-label="复制局域网 API 地址"
+              onClick={() => void copyLanEndpoint()}
+            >
+              <UiIcon name={copiedLan ? 'check' : 'copy'} size={13} />
+            </button>
+          </div>
+        </div>
+      )}
       <div className="s-endpoint-row">
         <span>{t.launch.endpointStatus}</span>
         <span className={`s-endpoint-badge ${state.phase || state.status}`}>
@@ -98,7 +136,7 @@ export default function EndpointSummaryCard({
       </div>
       <ConnectGuideModal
         open={guideOpen}
-        endpointBase={endpointBase}
+        endpointBase={lanBase || endpointBase}
         modelName={selectedModel?.name || preset.name || 'local-model'}
         apiKey={preset.apiKey || ''}
         onClose={() => setGuideOpen(false)}

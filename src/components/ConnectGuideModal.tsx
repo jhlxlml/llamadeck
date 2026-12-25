@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import UiIcon from '../UiIcon';
 
-type TabKey = 'curl' | 'python' | 'node' | 'cline' | 'cherry';
+type TabKey = 'curl' | 'python' | 'node' | 'cline' | 'cherry' | 'continue';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'curl', label: 'curl' },
@@ -9,6 +9,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'node', label: 'Node.js' },
   { key: 'cline', label: 'Cline / Roo Code' },
   { key: 'cherry', label: 'Cherry Studio / Cursor' },
+  { key: 'continue', label: 'Continue (VS Code)' },
 ];
 
 export function buildConnectSnippet(tab: TabKey, endpointBase: string, model: string, apiKey: string): string {
@@ -55,6 +56,14 @@ API 地址   : ${baseUrl}
 API 密钥   : ${key}
 模型名称   : ${modelName}
 （Cursor 请在 Settings → Models → Override OpenAI Base URL 中填入以上地址）`;
+    case 'continue':
+      return `# ~/.continue/config.yaml
+models:
+  - name: ${modelName}
+    provider: openai
+    model: ${modelName}
+    apiBase: ${baseUrl}
+    apiKey: ${key}`;
   }
 }
 

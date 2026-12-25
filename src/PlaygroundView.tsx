@@ -19,6 +19,7 @@ type ChatMessage = {
   docLabel?: string;
   docContext?: string;
   reasoning?: string;
+  reasoningMs?: number;
   toolCallsText?: string;
   error?: string;
   metrics?: { ttftMs: number; elapsedMs: number; completionTokens: number; tps: number };
@@ -192,6 +193,10 @@ export default function PlaygroundView({
   const [selectedServerModel, setSelectedServerModel] = useState('');
   const activeIdRef = useRef('');
   const activeTextRef = useRef('');
+  const [editingMsgId, setEditingMsgId] = useState('');
+  const [editingDraft, setEditingDraft] = useState('');
+  const reasoningStartRef = useRef<Record<string, number>>({});
+  const reasoningElapsedRef = useRef<Record<string, number>>({});
   const deltaBufRef = useRef<{ id: string; content: string; reasoning: string; toolCalls: string[] } | null>(null);
   const deltaRafRef = useRef(0);
   const benchBatchRef = useRef<{ ids: Set<string>; done: Map<string, NonNullable<ChatMessage['metrics']>>; resolve: () => void } | null>(null);
@@ -330,11 +335,17 @@ export default function PlaygroundView({
         if (!deltaBufRef.current || deltaBufRef.current.id !== event.id) {
           deltaBufRef.current = { id: event.id, content: '', reasoning: '', toolCalls: [] };
         }
+        if (event.reasoning) {
+          if (!reasoningStartRef.current[event.id]) reasoningStartRef.current[event.id] = Date.now();
+          deltaBufRef.current.reasoning += event.reasoning;
+        }
         if (event.content) {
+          if (reasoningStartRef.current[event.id] && !reasoningElapsedRef.current[event.id]) {
+            reasoningElapsedRef.current[event.id] = Math.max(100, Date.now() - reasoningStartRef.current[event.id]);
+          }
           activeTextRef.current += event.content;
           deltaBufRef.current.content += event.content;
         }
-        if (event.reasoning) deltaBufRef.current.reasoning += event.reasoning;
         if (tcChunk) deltaBufRef.current.toolCalls.push(tcChunk);
         if (!deltaRafRef.current) {
           deltaRafRef.current = window.requestAnimationFrame(flushDelta);
@@ -344,6 +355,11 @@ export default function PlaygroundView({
           window.cancelAnimationFrame(deltaRafRef.current);
           flushDelta();
         }
+        const reasoningMs =
+          reasoningElapsedRef.current[event.id] ||
+          (reasoningStartRef.current[event.id] ? Math.max(100, Date.now() - reasoningStartRef.current[event.id]) : undefined);
+        delete reasoningStartRef.current[event.id];
+        delete reasoningElapsedRef.current[event.id];
         const metrics = {
           ttftMs: event.ttftMs || 0,
           elapsedMs: event.elapsedMs || 0,
@@ -352,7 +368,7 @@ export default function PlaygroundView({
         };
         activeIdRef.current = '';
         setStreamingId('');
-        setMessages((prev) => prev.map((msg) => (msg.id === event.id ? { ...msg, metrics } : msg)));
+        setMessages((prev) => prev.map((msg) => (msg.id === event.id ? { ...msg, metrics, ...(reasoningMs ? { reasoningMs } : {}) } : msg)));
         pendingResolveRef.current?.(metrics);
         pendingResolveRef.current = null;
       } else if (event.type === 'error') {
@@ -802,8 +818,24 @@ export default function PlaygroundView({
 
   const reusePrompt = (msg: ChatMessage) => {
     if (streamingId || benchmarking) return;
-    setInput(msg.content);
-    if (msg.imageUrl) setAttachedImage(msg.imageUrl);
+    setEditingMsgId(msg.id);
+    setEditingDraft(msg.content);
+  };
+
+  const submitEditedPrompt = async (userIndex: number) => {
+    const nextText = editingDraft.trim();
+    if (!nextText || streamingId || benchmarking) return;
+    const targetUser = messages[userIndex];
+    if (!targetUser) return;
+    setEditingMsgId('');
+    setEditingDraft('');
+    const baseHistory = messages.slice(0, userIndex);
+    await runTurn(nextText, targetUser.imageUrl || '', baseHistory);
+  };
+
+  const continueGeneration = async () => {
+    if (streamingId || benchmarking || !messages.length) return;
+    await runTurn('请接着上面未完成的内容继续输出，不要重复前文。', '', messages);
   };
 
   if (state.status !== 'ready') {
@@ -1133,8 +1165,13 @@ export default function PlaygroundView({
               <span className="s-chat-role">{msg.role === 'user' ? t.chat.you : modelName}</span>
               <div className="s-chat-msg-actions">
                 {msg.role === 'user' && !streamingId && !benchmarking && (
-                  <button type="button" className="s-chat-copy" title="回填到输入框重新编辑" aria-label="重新编辑" onClick={() => reusePrompt(msg)}>
-                    <UiIcon name="copy" size={12} />
+                  <button type="button" className="s-chat-copy" title="编辑并重新生成" aria-label="编辑并重新生成" onClick={() => reusePrompt(msg)}>
+                    <UiIcon name="wrench" size={12} />
+                  </button>
+                )}
+                {msg.role === 'assistant' && !streamingId && !benchmarking && msgIndex === messages.length - 1 && (
+                  <button type="button" className="s-chat-copy" title="继续输出未完成的内容" aria-label="继续生成" onClick={() => void continueGeneration()}>
+                    <UiIcon name="play" size={12} />
                   </button>
                 )}
                 {msg.role === 'assistant' && !streamingId && !benchmarking && (
@@ -1168,13 +1205,41 @@ export default function PlaygroundView({
             )}
             {msg.imageUrl && <img className="s-chat-image" src={msg.imageUrl} alt="已附加图片" />}
             {msg.reasoning && (
-              <details className="s-chat-reasoning" open={!msg.content && streamingId !== msg.id}>
-                <summary>思考过程</summary>
+              <details className="s-chat-reasoning" open={!msg.content}>
+                <summary>
+                  {streamingId === msg.id && !msg.content
+                    ? '深度思考中…'
+                    : msg.reasoningMs
+                      ? `思考过程 · 已思考 ${(msg.reasoningMs / 1000).toFixed(1)}s`
+                      : '思考过程'}
+                </summary>
                 <pre>{msg.reasoning}</pre>
               </details>
             )}
             <div className="s-chat-body">
-              {msg.role === 'assistant' && msg.content ? (
+              {msg.role === 'user' && editingMsgId === msg.id ? (
+                <div className="s-chat-inline-edit">
+                  <textarea
+                    rows={3}
+                    value={editingDraft}
+                    onChange={(e) => setEditingDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                        e.preventDefault();
+                        void submitEditedPrompt(msgIndex);
+                      } else if (e.key === 'Escape') {
+                        setEditingMsgId('');
+                      }
+                    }}
+                  />
+                  <div className="s-modal-footer">
+                    <button type="button" onClick={() => setEditingMsgId('')}>取消</button>
+                    <button type="button" className="primary" disabled={!editingDraft.trim()} onClick={() => void submitEditedPrompt(msgIndex)}>
+                      保存并重新生成
+                    </button>
+                  </div>
+                </div>
+              ) : msg.role === 'assistant' && msg.content ? (
                 <MarkdownView text={msg.content} />
               ) : (
                 msg.content ||

@@ -234,6 +234,7 @@ export default function SettingsView({
     try {
       const engine = await window.llama.downloadEngineRelease(asset);
       if (engine && onRegisterEngine) onRegisterEngine(engine);
+      if (engine?.valid && onSelectEngine) onSelectEngine(engine.id);
     } catch (error) {
       setReleaseError(String(error));
     } finally {
@@ -471,10 +472,28 @@ export default function SettingsView({
                   </button>
                 </div>
               </div>
-              {releaseInfo && (
+              {releaseInfo && (() => {
+                const activeEng = engines.find((e) => e.id === activeEngineId) || engines[0];
+                const parseBuild = (s?: string) => {
+                  if (!s) return 0;
+                  const m = s.match(/\bb(\d{3,6})\b/i) || s.match(/version:\s*(\d{3,6})/i);
+                  return m ? Number(m[1]) : 0;
+                };
+                const latestBuild = parseBuild(releaseInfo.tag);
+                const curBuild = parseBuild(activeEng?.version) || parseBuild(activeEng?.name);
+                const statusBadge = latestBuild && curBuild
+                  ? latestBuild > curBuild
+                    ? { cls: 'accent', text: `可更新（当前 b${curBuild} → ${releaseInfo.tag}）` }
+                    : { cls: '', text: `已是最新（b${curBuild}）` }
+                  : null;
+                return (
                 <div className="s-release-box" role="status">
                   <div className="s-release-banner">
-                    <span>Latest: <strong>{releaseInfo.tag}</strong>{releaseInfo.publishedAt ? ` · ${new Date(releaseInfo.publishedAt).toLocaleDateString()}` : ''}</span>
+                    <span>
+                      Latest: <strong>{releaseInfo.tag}</strong>
+                      {releaseInfo.publishedAt ? ` · ${new Date(releaseInfo.publishedAt).toLocaleDateString()}` : ''}
+                      {statusBadge && <span className={`s-tag ${statusBadge.cls}`} style={{ marginLeft: 8 }}>{statusBadge.text}</span>}
+                    </span>
                     <button type="button" onClick={onOpenReleasePage}>{t.settings.releasePage}</button>
                   </div>
                   {Boolean(releaseInfo.assets?.length) && (
@@ -484,14 +503,15 @@ export default function SettingsView({
                           <span title={asset.name}>{asset.name}</span>
                           <small>{asset.sizeMB} MB</small>
                           <button type="button" disabled={Boolean(downloadingAsset)} onClick={() => void downloadAsset(asset)}>
-                            {downloadingAsset === asset.name ? '下载解压中…' : '下载并注册'}
+                            {downloadingAsset === asset.name ? '下载解压中…' : '下载并启用'}
                           </button>
                         </div>
                       ))}
                     </div>
                   )}
                 </div>
-              )}
+                );
+              })()}
               {releaseError && <small className="s-command-error">{releaseError}</small>}
               <div className="s-directory-list">
                 {engines.map((engine) => {

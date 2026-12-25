@@ -19,7 +19,9 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
   const [kindFilter, setKindFilter] = useState<'all' | Model['kind']>('all');
   const [quantFilter, setQuantFilter] = useState('all');
   const [tagFilter, setTagFilter] = useState('all');
+  const [dirFilter, setDirFilter] = useState('all');
   const [fitOnly, setFitOnly] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
   const [sortBy, setSortBy] = useState<'default' | 'size-desc' | 'size-asc' | 'name'>('default');
   const [viewMode, setViewMode] = useState<'flat' | 'grouped'>('flat');
   const [detail, setDetail] = useState<{ model: Model; check?: CheckResult; loading: boolean } | null>(null);
@@ -51,12 +53,35 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
   const quantizations = useMemo(() => [...new Set(models.map((model) => model.quantization).filter(Boolean) as string[])].sort(), [models]);
   const allTags = useMemo(() => [...new Set(Object.values(modelMeta).flatMap((item) => item?.tags || []))].sort(), [modelMeta]);
   const totalSizeBytes = useMemo(() => models.reduce((sum, item) => sum + (item.size || 0), 0), [models]);
-  const filtered = useMemo(() => models.filter((model) => kindFilter === 'all' || model.kind === kindFilter).filter((model) => quantFilter === 'all' || model.quantization === quantFilter).filter((model) => tagFilter === 'all' || (modelMeta[model.path]?.tags || []).includes(tagFilter)).filter((model) => !fitOnly || !hardware || evaluateModelQuickFit(model, hardware)?.level !== 'oom').filter((model) => `${model.name} ${model.architecture || ''} ${model.quantization || ''} ${(modelMeta[model.path]?.tags || []).join(' ')} ${modelMeta[model.path]?.note || ''}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
+  const healthAudit = useMemo(() => {
+    const missingShards = models.filter((m) => (m.missingShards?.length || 0) > 0);
+    const byName = new Map<string, Model[]>();
+    for (const m of models) {
+      const key = m.name.toLowerCase();
+      byName.set(key, [...(byName.get(key) || []), m]);
+    }
+    const duplicates = [...byName.values()].filter((list) => list.length > 1);
+    const primaryDirs = new Set(
+      models
+        .filter((m) => !m.kind || m.kind === 'model')
+        .map((m) => m.path.replace(/[\\/][^\\/]+$/, '').toLowerCase()),
+    );
+    const orphanMmproj = models.filter(
+      (m) => m.kind === 'mmproj' && !primaryDirs.has(m.path.replace(/[\\/][^\\/]+$/, '').toLowerCase()),
+    );
+    return {
+      missingShards,
+      duplicates,
+      orphanMmproj,
+      issueCount: missingShards.length + duplicates.length + orphanMmproj.length,
+    };
+  }, [models]);
+  const filtered = useMemo(() => models.filter((model) => kindFilter === 'all' || model.kind === kindFilter).filter((model) => quantFilter === 'all' || model.quantization === quantFilter).filter((model) => tagFilter === 'all' || (modelMeta[model.path]?.tags || []).includes(tagFilter)).filter((model) => dirFilter === 'all' || model.path.toLowerCase().startsWith(dirFilter.toLowerCase())).filter((model) => !fitOnly || !hardware || evaluateModelQuickFit(model, hardware)?.level !== 'oom').filter((model) => `${model.name} ${model.architecture || ''} ${model.quantization || ''} ${(modelMeta[model.path]?.tags || []).join(' ')} ${modelMeta[model.path]?.note || ''}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
     if (sortBy === 'size-desc') return (b.size || 0) - (a.size || 0);
     if (sortBy === 'size-asc') return (a.size || 0) - (b.size || 0);
     if (sortBy === 'name') return a.name.localeCompare(b.name);
     return Number(b.favorite) - Number(a.favorite) || (b.lastUsed || 0) - (a.lastUsed || 0) || a.name.localeCompare(b.name);
-  }), [models, query, kindFilter, quantFilter, tagFilter, fitOnly, hardware, sortBy, modelMeta]);
+  }), [models, query, kindFilter, quantFilter, tagFilter, dirFilter, fitOnly, hardware, sortBy, modelMeta]);
   const filteredSizeBytes = useMemo(() => filtered.reduce((sum, item) => sum + (item.size || 0), 0), [filtered]);
   const familyGroups = useMemo(() => (viewMode === 'grouped' ? groupModelsByFamily(filtered) : []), [filtered, viewMode]);
   const renderModelCard = (model: Model) => {
@@ -137,6 +162,14 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
         <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={t.models.searchPlaceholder} aria-label={t.models.searchPlaceholder} />
       </div>
       <div className="s-toolbar-filters">
+        {directories.length > 1 && (
+          <select value={dirFilter} onChange={(event) => setDirFilter(event.target.value)} aria-label="按目录筛选">
+            <option value="all">全部目录 ({directories.length})</option>
+            {directories.map((dir) => (
+              <option key={dir} value={dir}>{dir.split(/[\\/]/).filter(Boolean).pop() || dir}</option>
+            ))}
+          </select>
+        )}
         <select value={quantFilter} onChange={(event) => setQuantFilter(event.target.value)} aria-label={t.models.allQuants}><option value="all">{t.models.allQuants}</option>{quantizations.map((quant) => <option key={quant} value={quant}>{quant}</option>)}</select>
         {allTags.length > 0 && <select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} aria-label={t.models.allTags}><option value="all">{t.models.allTags}</option>{allTags.map((tag) => <option key={tag} value={tag}>#{tag}</option>)}</select>}
         <select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} aria-label={t.models.sortLabel}><option value="default">{t.models.sortDefault}</option><option value="size-desc">{t.models.sortSizeDesc}</option><option value="size-asc">{t.models.sortSizeAsc}</option><option value="name">{t.models.sortName}</option></select>
@@ -177,6 +210,18 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
             ))}
         </div>
         <div className="s-library-right">
+          {healthAudit.issueCount > 0 && (
+            <button
+              type="button"
+              className={`s-kind-pill s-audit-pill ${auditOpen ? 'active' : ''}`}
+              title="查看缺失分片、同名重复模型或孤立视觉投影"
+              onClick={() => setAuditOpen((v) => !v)}
+            >
+              <UiIcon name="alert" size={12} />
+              <span>体检提示</span>
+              <em>{healthAudit.issueCount}</em>
+            </button>
+          )}
           {hardware && (
             <button
               type="button"
@@ -198,6 +243,34 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
           </div>
         </div>
       </div>
+    )}
+    {auditOpen && healthAudit.issueCount > 0 && (
+      <section className="s-card s-health-banner" role="status">
+        <div className="s-section-heading">
+          <strong><UiIcon name="alert" size={14} /> 模型库体检报告（发现 {healthAudit.issueCount} 项需关注）</strong>
+          <button type="button" className="s-inline-link" onClick={() => setAuditOpen(false)}>收起</button>
+        </div>
+        <div className="s-health-items">
+          {healthAudit.missingShards.map((m) => (
+            <button key={`miss-${m.path}`} type="button" className="s-health-item danger" onClick={() => onQuery(m.name)}>
+              <span>分片缺失：{m.name}（已找到 {m.foundShards}/{m.shardCount}）</span>
+              <small>点击定位</small>
+            </button>
+          ))}
+          {healthAudit.duplicates.map((group) => (
+            <button key={`dup-${group[0].name}`} type="button" className="s-health-item warn" onClick={() => onQuery(group[0].name)}>
+              <span>同名重复：{group[0].name}（共 {group.length} 份，可清理冗余副本）</span>
+              <small>点击筛选</small>
+            </button>
+          ))}
+          {healthAudit.orphanMmproj.map((m) => (
+            <button key={`mm-${m.path}`} type="button" className="s-health-item" onClick={() => onQuery(m.name)}>
+              <span>未配对视觉投影：{m.name}（同目录未找到主模型）</span>
+              <small>点击定位</small>
+            </button>
+          ))}
+        </div>
+      </section>
     )}
     <div className="s-paths">{directories.map((directory) => <span className="s-path-item" key={directory}><span className="s-path-text" title={directory}>{directory}</span><button className="s-path-remove" title="移除模型目录" aria-label={`移除模型目录 ${directory}`} onClick={() => onRemoveDirectory(directory)}><UiIcon name="close" size={14} /></button></span>)}</div>
     {loading ? <div className="s-model-skeletons" aria-label="正在扫描模型"><i /><i /><i /></div> : filtered.length ? (viewMode === 'grouped' ? <div className="s-family-list">{familyGroups.map((group) => {

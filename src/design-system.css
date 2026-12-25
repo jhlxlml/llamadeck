@@ -978,6 +978,14 @@
 .s-tag.quant-low { background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 30%, var(--line)); color: var(--warning-ink); }
 .s-library-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
 .s-library-bar .s-library-summary { margin: 0; }
+.simple-app .s-audit-pill { border-color: color-mix(in srgb, var(--warning) 36%, var(--line)); background: var(--warning-soft); color: var(--warning-ink); }
+.s-health-banner { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; padding: 14px 16px; border-color: color-mix(in srgb, var(--warning) 34%, var(--line)); }
+.s-health-banner strong { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--warning-ink); }
+.s-health-items { display: flex; flex-direction: column; gap: 6px; }
+.simple-app .s-health-item { width: 100%; justify-content: space-between; min-height: 32px; height: auto; padding: 6px 10px; border-radius: 8px; background: var(--panel-muted); font-size: 12px; font-weight: 500; text-align: left; }
+.simple-app .s-health-item.danger { border-color: color-mix(in srgb, var(--error) 34%, var(--line)); color: var(--error-ink); }
+.simple-app .s-health-item.warn { border-color: color-mix(in srgb, var(--warning) 34%, var(--line)); color: var(--warning-ink); }
+.simple-app .s-health-item small { color: var(--muted); font-weight: 600; flex-shrink: 0; }
 .s-kind-pills { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .simple-app .s-kind-pill {
   min-height: 28px;
@@ -1829,6 +1837,29 @@
 .simple-app .s-md-code-head button { min-height: 24px; padding: 2px 8px; font-size: 11px; border-color: var(--code-btn-border); background: var(--code-btn-bg); color: var(--code-btn-text); }
 .simple-app .s-md-code-head button:hover { background: var(--code-btn-hover); color: var(--code-text); }
 .s-md-code pre { margin: 0; padding: 10px 12px; overflow-x: auto; font-size: 12px; line-height: 1.55; }
+/* Lightweight Syntax Highlighting & Extended Markdown (Light & Dark) */
+.s-tok-comment { color: #7a868c; font-style: italic; }
+.s-tok-keyword { color: #7c4d9c; font-weight: 600; }
+.s-tok-string { color: #2b7a57; }
+.s-tok-number { color: #b5652c; }
+.s-tok-fn { color: #36629c; }
+.s-tok-attr { color: #9c4f64; }
+.simple-app.dark .s-tok-comment { color: #7d8a88; }
+.simple-app.dark .s-tok-keyword { color: #c49be6; }
+.simple-app.dark .s-tok-string { color: #7ad1a4; }
+.simple-app.dark .s-tok-number { color: #e6a86e; }
+.simple-app.dark .s-tok-fn { color: #84b4eb; }
+.simple-app.dark .s-tok-attr { color: #e391a7; }
+.s-md-quote { margin: 4px 0; padding: 6px 12px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; color: var(--text-secondary); }
+.s-md-quote p { margin: 0; }
+.s-md-hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+.s-md-table-wrap { overflow-x: auto; margin: 6px 0; border-radius: 9px; border: 1px solid var(--line); }
+.s-md-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.s-md-table th, .s-md-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.s-md-table th { background: var(--panel-muted); font-weight: 600; color: var(--text); }
+.s-md-table tr:last-child td { border-bottom: 0; }
+.s-chat-inline-edit { display: flex; flex-direction: column; gap: 8px; }
+.s-chat-inline-edit textarea { width: 100%; min-height: 68px; font-size: var(--text-sm); }
 .s-router-model-select { width: auto; max-width: 260px; min-height: 30px; height: 30px; padding: 2px 8px; font-size: 12.5px; }
 .s-bench-history { padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-muted); display: flex; flex-direction: column; gap: 8px; }
 .s-bench-history-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; }

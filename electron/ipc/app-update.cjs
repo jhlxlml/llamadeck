@@ -24,6 +24,21 @@ function isNewerVersion(latest, current) {
   return false;
 }
 
+function getLanIps() {
+  const ifaces = os.networkInterfaces();
+  const ips = [];
+  for (const entries of Object.values(ifaces)) {
+    if (!Array.isArray(entries)) continue;
+    for (const info of entries) {
+      if (info && info.family === 'IPv4' && !info.internal && info.address && !info.address.startsWith('169.254.')) {
+        ips.push(info.address);
+      }
+    }
+  }
+  const rank = ip => (ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : 3);
+  return [...new Set(ips)].sort((a, b) => rank(a) - rank(b));
+}
+
 function registerAppUpdateIpc({ ipcMain, app, shell, root, ensure, getWin }) {
   ipcMain.handle('app:info', () => ({
     name: app.getName(),
@@ -34,6 +49,7 @@ function registerAppUpdateIpc({ ipcMain, app, shell, root, ensure, getWin }) {
     platform: `${os.platform()} ${os.arch()}`,
     packaged: app.isPackaged,
     dataRoot: root(),
+    lanIps: getLanIps(),
     repoUrl: 'https://github.com/jhlxlml/llamadeck',
     releasesUrl: 'https://github.com/jhlxlml/llamadeck/releases',
   }));
