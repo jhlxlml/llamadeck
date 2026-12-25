@@ -109,7 +109,7 @@ export default function SimpleApp() {
   const [settingsTab, setSettingsTab] = useState<'general' | 'paths'>('general');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState('2.0.0');
+  const [appVersion, setAppVersion] = useState('2.0.1');
   const [hasAppUpdate, setHasAppUpdate] = useState(false);
   const [hardware, setHardware] = useState<HardwareSnapshot | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(

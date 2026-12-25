@@ -431,6 +431,18 @@ export default function PlaygroundView({
   }, []);
 
   useEffect(() => {
+    if (!streamingId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        void abort();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [streamingId]);
+
+  useEffect(() => {
     const el = listRef.current;
     if (!el) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
@@ -1061,28 +1073,36 @@ export default function PlaygroundView({
         <div className="s-chat-top-actions">
           {viewMode === 'chat' && (
             <>
-              <button type="button" onClick={() => setHotPromptsOpen(true)} title="一键选用互联网热门大模型测试题目">
-                <UiIcon name="sparkles" size={13} />
-                热门测题
-              </button>
-              <button
-                type="button"
-                disabled={isOffline || Boolean(streamingId) || benchmarking || evalRunning}
-                onClick={() => void runEvalSuite(true)}
-                title="自动运行能力测试（内置 4 维 + 自定义测题）并打分"
-              >
-                <UiIcon name="shield" size={13} />
-                {evalRunning ? '评测中…' : '能力评测'}
-              </button>
-              <button
-                type="button"
-                className="s-icon-btn-sm"
-                title="自定义评测题集与历史对比"
-                aria-label="自定义评测题集与历史对比"
-                onClick={() => { setEvalModalTab('cases'); setEvalModalOpen(true); }}
-              >
-                <UiIcon name="sliders" size={13} />
-              </button>
+              {!isOffline && (
+                <>
+                  <button type="button" onClick={() => setHotPromptsOpen(true)} title="一键选用互联网热门大模型测试题目">
+                    <UiIcon name="sparkles" size={13} />
+                    热门测题
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(streamingId) || benchmarking || evalRunning}
+                    onClick={() => void runEvalSuite(true)}
+                    title="自动运行能力测试（内置 4 维 + 自定义测题）并打分"
+                  >
+                    <UiIcon name="shield" size={13} />
+                    {evalRunning ? '评测中…' : '能力评测'}
+                  </button>
+                  <button
+                    type="button"
+                    className="s-icon-btn-sm"
+                    title="自定义评测题集与历史对比"
+                    aria-label="自定义评测题集与历史对比"
+                    onClick={() => { setEvalModalTab('cases'); setEvalModalOpen(true); }}
+                  >
+                    <UiIcon name="sliders" size={13} />
+                  </button>
+                  <button type="button" disabled={Boolean(streamingId) || benchmarking} onClick={() => void runBenchmark()} title={concurrencyAdvice.reason}>
+                    <UiIcon name="activity" size={13} />
+                    {benchmarking ? t.chat.benching : benchConcurrency > 1 ? `${benchConcurrency}× 压测` : t.chat.bench3}
+                  </button>
+                </>
+              )}
               {evalHistory.length > 0 && (
                 <button
                   type="button"
@@ -1092,24 +1112,22 @@ export default function PlaygroundView({
                   评测历史 ({evalHistory.length})
                 </button>
               )}
-              <button type="button" disabled={isOffline || Boolean(streamingId) || benchmarking} onClick={() => void runBenchmark()} title={concurrencyAdvice.reason}>
-                <UiIcon name="activity" size={13} />
-                {benchmarking ? t.chat.benching : benchConcurrency > 1 ? `${benchConcurrency}× 压测` : t.chat.bench3}
-              </button>
+              {benchmarkHistory.length > 0 && (
+                <button type="button" className={showHistory ? 'primary' : ''} onClick={() => setShowHistory((prev) => !prev)}>
+                  {t.chat.compare} ({benchmarkHistory.length})
+                </button>
+              )}
               {isOffline && (
                 <button type="button" className="primary" onClick={onStart}>
                   <UiIcon name="play" size={13} />
                   启动服务
                 </button>
               )}
-              {benchmarkHistory.length > 0 && (
-                <button type="button" className={showHistory ? 'primary' : ''} onClick={() => setShowHistory((prev) => !prev)}>
-                  {t.chat.compare} ({benchmarkHistory.length})
+              {!isOffline && (
+                <button type="button" className="s-icon-btn-sm" title={t.chat.newSession} aria-label={t.chat.newSession} onClick={() => void startNewSession()}>
+                  <UiIcon name="plus" size={14} />
                 </button>
               )}
-              <button type="button" className="s-icon-btn-sm" title={t.chat.newSession} aria-label={t.chat.newSession} onClick={() => void startNewSession()}>
-                <UiIcon name="plus" size={14} />
-              </button>
               <button type="button" className="s-icon-btn-sm" title={t.chat.clearChat} aria-label={t.chat.clearChat} onClick={() => void clear()} disabled={!messages.length && !streamingId}>
                 <UiIcon name="trash" size={14} />
               </button>

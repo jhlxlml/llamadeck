@@ -23,9 +23,16 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
   const [tagFilter, setTagFilter] = useState('all');
   const [dirFilter, setDirFilter] = useState('all');
   const [fitOnly, setFitOnly] = useState(false);
+  const [favOnly, setFavOnly] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const [sortBy, setSortBy] = useState<'default' | 'size-desc' | 'size-asc' | 'name'>('default');
-  const [viewMode, setViewMode] = useState<'flat' | 'grouped'>('flat');
+  const [viewMode, setViewMode] = useState<'flat' | 'grouped'>(() => {
+    try { return localStorage.getItem('llamadeck_models_view_v1') === 'grouped' ? 'grouped' : 'flat'; } catch { return 'flat'; }
+  });
+  const setAndSaveViewMode = (mode: 'flat' | 'grouped') => {
+    setViewMode(mode);
+    try { localStorage.setItem('llamadeck_models_view_v1', mode); } catch {}
+  };
   const [detail, setDetail] = useState<{ model: Model; check?: CheckResult; loading: boolean } | null>(null);
   const [downloaderOpen, setDownloaderOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -99,12 +106,12 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
       issueCount: missingShards.length + duplicates.length + orphanMmproj.length,
     };
   }, [models]);
-  const filtered = useMemo(() => models.filter((model) => kindFilter === 'all' || model.kind === kindFilter).filter((model) => quantFilter === 'all' || model.quantization === quantFilter).filter((model) => tagFilter === 'all' || (modelMeta[model.path]?.tags || []).includes(tagFilter)).filter((model) => dirFilter === 'all' || model.path.toLowerCase().startsWith(dirFilter.toLowerCase())).filter((model) => !fitOnly || !hardware || evaluateModelQuickFit(model, hardware)?.level !== 'oom').filter((model) => `${model.name} ${model.architecture || ''} ${model.quantization || ''} ${(modelMeta[model.path]?.tags || []).join(' ')} ${modelMeta[model.path]?.note || ''}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
+  const filtered = useMemo(() => models.filter((model) => !favOnly || model.favorite).filter((model) => kindFilter === 'all' || model.kind === kindFilter).filter((model) => quantFilter === 'all' || model.quantization === quantFilter).filter((model) => tagFilter === 'all' || (modelMeta[model.path]?.tags || []).includes(tagFilter)).filter((model) => dirFilter === 'all' || model.path.toLowerCase().startsWith(dirFilter.toLowerCase())).filter((model) => !fitOnly || !hardware || evaluateModelQuickFit(model, hardware)?.level !== 'oom').filter((model) => `${model.name} ${model.architecture || ''} ${model.quantization || ''} ${(modelMeta[model.path]?.tags || []).join(' ')} ${modelMeta[model.path]?.note || ''}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
     if (sortBy === 'size-desc') return (b.size || 0) - (a.size || 0);
     if (sortBy === 'size-asc') return (a.size || 0) - (b.size || 0);
     if (sortBy === 'name') return a.name.localeCompare(b.name);
     return Number(b.favorite) - Number(a.favorite) || (b.lastUsed || 0) - (a.lastUsed || 0) || a.name.localeCompare(b.name);
-  }), [models, query, kindFilter, quantFilter, tagFilter, dirFilter, fitOnly, hardware, sortBy, modelMeta]);
+  }), [models, query, favOnly, kindFilter, quantFilter, tagFilter, dirFilter, fitOnly, hardware, sortBy, modelMeta]);
   const filteredSizeBytes = useMemo(() => filtered.reduce((sum, item) => sum + (item.size || 0), 0), [filtered]);
   const familyGroups = useMemo(() => (viewMode === 'grouped' ? groupModelsByFamily(filtered) : []), [filtered, viewMode]);
   const renderModelCard = (model: Model) => {
@@ -246,6 +253,17 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
               <em>{healthAudit.issueCount}</em>
             </button>
           )}
+          {models.some((m) => m.favorite) && (
+            <button
+              type="button"
+              className={`s-kind-pill ${favOnly ? 'active' : ''}`}
+              title="仅显示已收藏的模型"
+              onClick={() => setFavOnly((v) => !v)}
+            >
+              <UiIcon name="star-filled" size={12} />
+              <span>仅看收藏</span>
+            </button>
+          )}
           {hardware && (
             <button
               type="button"
@@ -262,8 +280,8 @@ export default function ModelsView({ models, engines = [], hardware = null, quer
             {filtered.length !== models.length && <small>当前 {filtered.length} 项 · {formatSize(filteredSizeBytes)}</small>}
           </div>
           <div className="s-mode-switch" role="tablist" aria-label="模型库视图">
-            <button type="button" role="tab" aria-selected={viewMode === 'flat'} className={viewMode === 'flat' ? 'active' : ''} onClick={() => setViewMode('flat')}>平铺</button>
-            <button type="button" role="tab" aria-selected={viewMode === 'grouped'} className={viewMode === 'grouped' ? 'active' : ''} onClick={() => setViewMode('grouped')}>按家族</button>
+            <button type="button" role="tab" aria-selected={viewMode === 'flat'} className={viewMode === 'flat' ? 'active' : ''} onClick={() => setAndSaveViewMode('flat')}>平铺</button>
+            <button type="button" role="tab" aria-selected={viewMode === 'grouped'} className={viewMode === 'grouped' ? 'active' : ''} onClick={() => setAndSaveViewMode('grouped')}>按家族</button>
           </div>
         </div>
       </div>
