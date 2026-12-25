@@ -213,7 +213,10 @@ export default function MonitorView({ state }: { state: ServerState }) {
   useEffect(() => {
     void poll();
     if (intervalMs <= 0) return;
-    const timer = window.setInterval(() => void poll(), intervalMs);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void poll();
+    }, intervalMs);
     return () => window.clearInterval(timer);
   }, [intervalMs]);
 

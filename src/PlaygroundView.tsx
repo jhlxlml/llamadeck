@@ -308,7 +308,7 @@ export default function PlaygroundView({
 
   useEffect(() => {
     if (typeof window.llama?.onChatEvent !== 'function') return;
-    return window.llama.onChatEvent((event) => {
+    const unsub = window.llama.onChatEvent((event) => {
       if (event.id === arenaIdsRef.current.a || event.id === arenaIdsRef.current.b) {
         const setter = event.id === arenaIdsRef.current.a ? setArenaResA : setArenaResB;
         if (event.type === 'delta') {
@@ -406,6 +406,11 @@ export default function PlaygroundView({
         pendingResolveRef.current?.(metrics);
         pendingResolveRef.current = null;
       } else if (event.type === 'error') {
+        if (deltaRafRef.current) {
+          window.clearTimeout(deltaRafRef.current);
+          deltaRafRef.current = 0;
+        }
+        deltaBufRef.current = null;
         activeIdRef.current = '';
         setStreamingId('');
         setMessages((prev) =>
@@ -415,6 +420,14 @@ export default function PlaygroundView({
         pendingResolveRef.current = null;
       }
     });
+    return () => {
+      unsub();
+      if (deltaRafRef.current) {
+        window.clearTimeout(deltaRafRef.current);
+        deltaRafRef.current = 0;
+      }
+      deltaBufRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -430,9 +443,10 @@ export default function PlaygroundView({
       const firstUser = messages.find((m) => m.role === 'user')?.content?.trim() || '新对话';
       const title = firstUser.slice(0, 24) + (firstUser.length > 24 ? '…' : '');
       setSessions((prev) => {
+        const existing = prev.find((s) => s.id === sessionId);
         const updated: ChatSession = {
           id: sessionId,
-          title,
+          title: existing?.title || title,
           updatedAt: Date.now(),
           model: modelName,
           systemPrompt,
@@ -1421,7 +1435,7 @@ export default function PlaygroundView({
           className="s-icon-btn"
           title={t.chat.attachImage}
           aria-label={t.chat.attachImage}
-          disabled={Boolean(streamingId)}
+          disabled={isOffline || Boolean(streamingId)}
           onClick={() => fileInputRef.current?.click()}
         >
           <UiIcon name="plus" size={16} />
@@ -1431,7 +1445,7 @@ export default function PlaygroundView({
           className="s-icon-btn"
           title="附加本地文档（TXT/MD/JSON/代码）"
           aria-label="附加本地文档"
-          disabled={Boolean(streamingId)}
+          disabled={isOffline || Boolean(streamingId)}
           onClick={() => docInputRef.current?.click()}
         >
           <UiIcon name="file" size={15} />
@@ -1439,12 +1453,13 @@ export default function PlaygroundView({
         <textarea
           rows={1}
           value={input}
+          disabled={isOffline}
           onChange={(event) => setInput(event.target.value)}
           onPaste={(event) => {
             const imgFile = [...event.clipboardData.files].find((file) => file.type.startsWith('image/'));
             if (imgFile) attachFile(imgFile);
           }}
-          placeholder={t.chat.inputPlaceholder}
+          placeholder={isOffline ? '当前为离线只读历史视图，点击右上角「启动服务」后可继续对话' : t.chat.inputPlaceholder}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault();
@@ -1457,7 +1472,7 @@ export default function PlaygroundView({
             <UiIcon name="stop" size={16} />
           </button>
         ) : (
-          <button type="button" className="s-icon-btn primary" title={t.chat.send} aria-label={t.chat.send} disabled={!input.trim() && !attachedImage && !attachedDoc} onClick={() => void send()}>
+          <button type="button" className="s-icon-btn primary" title={t.chat.send} aria-label={t.chat.send} disabled={isOffline || (!input.trim() && !attachedImage && !attachedDoc)} onClick={() => void send()}>
             <UiIcon name="send" size={16} />
           </button>
         )}
@@ -1638,13 +1653,25 @@ export default function PlaygroundView({
                       onChange={(e) => setRenameDraft(e.target.value)}
                       onBlur={() => {
                         const title = renameDraft.trim();
-                        if (title) setSessions((prev) => prev.map((item) => (item.id === s.id ? { ...item, title } : item)));
+                        if (title) {
+                          setSessions((prev) => {
+                            const next = prev.map((item) => (item.id === s.id ? { ...item, title } : item));
+                            saveSessions(next);
+                            return next;
+                          });
+                        }
                         setRenamingSessionId('');
                       }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           const title = renameDraft.trim();
-                          if (title) setSessions((prev) => prev.map((item) => (item.id === s.id ? { ...item, title } : item)));
+                          if (title) {
+                            setSessions((prev) => {
+                              const next = prev.map((item) => (item.id === s.id ? { ...item, title } : item));
+                              saveSessions(next);
+                              return next;
+                            });
+                          }
                           setRenamingSessionId('');
                         } else if (e.key === 'Escape') {
                           setRenamingSessionId('');
