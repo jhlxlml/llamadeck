@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AppInfo, AppUpdateInfo, Diagnostic, Engine, Language, Preset, Settings, StorageCategoryId, StorageReport, ThemeColor } from './types';
+import type { AppInfo, AppUpdateInfo, Diagnostic, Engine, HardwareSnapshot, Language, Preset, Settings, StorageCategoryId, StorageReport, ThemeColor } from './types';
 import UiIcon, { type UiIconName } from './UiIcon';
 import { useI18n } from './i18n-context';
 
@@ -49,6 +49,7 @@ type SettingsViewProps = {
   settings: Settings;
   engines: Engine[];
   activeEngineId?: string;
+  hardware?: HardwareSnapshot | null;
   presets: Preset[];
   theme: 'light' | 'dark';
   themeColor: ThemeColor;
@@ -109,6 +110,7 @@ export default function SettingsView({
   settings,
   engines,
   activeEngineId,
+  hardware,
   presets,
   theme,
   themeColor,
@@ -143,6 +145,7 @@ export default function SettingsView({
   const [releaseInfo, setReleaseInfo] = useState<{ tag: string; url: string; publishedAt: string; assets?: { name: string; url: string; sizeMB: number }[] } | null>(null);
   const [releaseChecking, setReleaseChecking] = useState(false);
   const [downloadingAsset, setDownloadingAsset] = useState('');
+  const [engineDownloadProgress, setEngineDownloadProgress] = useState<{ name: string; phase: 'downloading' | 'extracting' | 'done'; percent: number; speedBps: number } | null>(null);
   const [releaseError, setReleaseError] = useState('');
   const [loginAutoStart, setLoginAutoStart] = useState(false);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
@@ -205,6 +208,11 @@ export default function SettingsView({
     return window.llama.onAppUpdateProgress((p) => setUpdateProgress(p.percent));
   }, []);
 
+  useEffect(() => {
+    if (typeof window.llama?.onEngineDownloadProgress !== 'function') return;
+    return window.llama.onEngineDownloadProgress((p) => setEngineDownloadProgress(p));
+  }, []);
+
   const downloadAppUpdate = async () => {
     if (!updateInfo?.assetUrl || !updateInfo.assetName || typeof window.llama?.downloadAppUpdate !== 'function') return;
     setUpdateProgress(0);
@@ -232,6 +240,7 @@ export default function SettingsView({
   const downloadAsset = async (asset: { name: string; url: string }) => {
     if (typeof window.llama?.downloadEngineRelease !== 'function') return;
     setDownloadingAsset(asset.name);
+    setEngineDownloadProgress({ name: asset.name, phase: 'downloading', percent: 0, speedBps: 0 });
     setReleaseError('');
     try {
       const engine = await window.llama.downloadEngineRelease(asset);
@@ -241,6 +250,13 @@ export default function SettingsView({
       setReleaseError(String(error));
     } finally {
       setDownloadingAsset('');
+      setEngineDownloadProgress(null);
+    }
+  };
+
+  const cancelEngineDownload = async () => {
+    if (typeof window.llama?.cancelEngineDownload === 'function') {
+      await window.llama.cancelEngineDownload();
     }
   };
 
@@ -500,19 +516,63 @@ export default function SettingsView({
                     </span>
                     <button type="button" onClick={onOpenReleasePage}>{t.settings.releasePage}</button>
                   </div>
-                  {Boolean(releaseInfo.assets?.length) && (
+                  {Boolean(releaseInfo.assets?.length) && (() => {
+                    const gpuNames = (hardware?.gpus || []).map((g) => `${g.vendor} ${g.name}`.toLowerCase()).join(' ');
+                    const preferKind = /nvidia|rtx|gtx|geforce|quadro|tesla/.test(gpuNames)
+                      ? 'cuda'
+                      : /amd|radeon|intel|arc/.test(gpuNames)
+                        ? 'vulkan'
+                        : 'cpu';
+                    const isRecommended = (assetName: string) => {
+                      const lower = assetName.toLowerCase();
+                      if (lower.startsWith('cudart-')) return false;
+                      if (preferKind === 'cuda') return lower.includes('cuda');
+                      if (preferKind === 'vulkan') return lower.includes('vulkan');
+                      return lower.includes('cpu') || lower.includes('avx2');
+                    };
+                    const sortedAssets = [...releaseInfo.assets!].sort((a, b) => Number(isRecommended(b.name)) - Number(isRecommended(a.name)));
+                    return (
                     <div className="s-release-assets">
-                      {releaseInfo.assets!.map((asset) => (
+                      {engineDownloadProgress && (
+                        <div className="s-download-progress">
+                          <div className="s-section-heading">
+                            <small>
+                              {engineDownloadProgress.phase === 'extracting'
+                                ? `正在解压并校验 ${engineDownloadProgress.name}…`
+                                : `正在下载 ${engineDownloadProgress.name} · ${engineDownloadProgress.percent}%${engineDownloadProgress.speedBps > 0 ? ` · ${(engineDownloadProgress.speedBps / 1048576).toFixed(1)} MB/s` : ''}`}
+                            </small>
+                            {engineDownloadProgress.phase === 'downloading' && (
+                              <button type="button" className="s-inline-link" onClick={() => void cancelEngineDownload()}>取消下载</button>
+                            )}
+                          </div>
+                          <div className="s-progress-track">
+                            <div className="s-progress-fill" style={{ width: `${engineDownloadProgress.percent}%` }} />
+                          </div>
+                        </div>
+                      )}
+                      {preferKind === 'cuda' && (
+                        <small className="s-settings-desc">检测到 NVIDIA GPU，已优先推荐 CUDA 构建；若首次运行提示缺少 CUDA DLL，可一并下载对应 cudart 运行库。</small>
+                      )}
+                      {sortedAssets.map((asset) => {
+                        const rec = isRecommended(asset.name);
+                        return (
                         <div key={asset.name} className="s-release-asset-row">
-                          <span title={asset.name}>{asset.name}</span>
+                          <span title={asset.name}>
+                            {asset.name}
+                            {rec && <span className="s-tag accent" style={{ marginLeft: 6 }}>推荐</span>}
+                          </span>
                           <small>{asset.sizeMB} MB</small>
-                          <button type="button" disabled={Boolean(downloadingAsset)} onClick={() => void downloadAsset(asset)}>
-                            {downloadingAsset === asset.name ? '下载解压中…' : '下载并启用'}
+                          <button type="button" className={rec ? 'primary' : ''} disabled={Boolean(downloadingAsset)} onClick={() => void downloadAsset(asset)}>
+                            {downloadingAsset === asset.name
+                              ? (engineDownloadProgress?.phase === 'extracting' ? '解压中…' : `${engineDownloadProgress?.percent ?? 0}%`)
+                              : '下载并启用'}
                           </button>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
-                  )}
+                    );
+                  })()}
                 </div>
                 );
               })()}

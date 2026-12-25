@@ -7,6 +7,7 @@ import UiIcon from './UiIcon';
 import { useI18n } from './i18n-context';
 import { computeAutoTuneRecommendation, computeLayerPlan, computeMemoryEstimate, evaluateHardwareFit } from './auto-tune';
 import { findMatchingDflash, findMatchingMmproj } from './asset-matcher';
+import { diffPresetFields } from './preset-diff';
 import { inferSpeculativeType } from './command-model';
 import PresetBar from './components/PresetBar';
 import ImportCommandModal from './components/ImportCommandModal';
@@ -888,9 +889,21 @@ export default function LaunchView({ preset, presets, dirty, engines, activeEngi
         )}
         {(onStart || onStop || preflight) && (() => {
           const isRunning = state.status === 'ready' || state.status === 'starting' || Boolean(state.pid);
+          const runningDiff = isRunning && state.preset ? diffPresetFields(state.preset, preset) : [];
           return (
             <div className="s-launch-footer">
               {!isRunning && preflight && <PreflightSummary checks={preflight} loading={preflightLoading} inline />}
+              {isRunning && runningDiff.length > 0 && onSaveAndRestart && (
+                <div className="s-running-diff" role="status">
+                  <span title={runningDiff.join('、')}>
+                    已修改 {runningDiff.slice(0, 3).join('、')}{runningDiff.length > 3 ? ` 等 ${runningDiff.length} 项` : ''}
+                  </span>
+                  <button type="button" className="primary" onClick={onSaveAndRestart}>
+                    <UiIcon name="refresh" size={12} />
+                    保存并重启
+                  </button>
+                </div>
+              )}
               {(onStart || onStop) && (
                 <div className="s-launch-cta-row">
                   <button

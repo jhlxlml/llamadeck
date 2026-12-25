@@ -124,6 +124,7 @@ export default function PlaygroundView({
   hardware = null,
   onGoLaunch,
   onStart,
+  onSelectInstance,
 }: {
   state: ServerState;
   pool?: InstancePoolSnapshot;
@@ -132,6 +133,7 @@ export default function PlaygroundView({
   hardware?: HardwareSnapshot | null;
   onGoLaunch: () => void;
   onStart: () => void;
+  onSelectInstance?: (id: string) => void;
 }) {
   const { t } = useI18n();
   const [viewMode, setViewMode] = useState<'chat' | 'arena'>('chat');
@@ -891,6 +893,26 @@ export default function PlaygroundView({
     toastStore.push('已导出 Markdown 对话文件。', 'success');
   };
 
+  const copySessionSummary = async () => {
+    const scored = messages.filter((m) => m.role === 'assistant' && m.metrics);
+    const avgTtft = scored.length ? Math.round(scored.reduce((s, m) => s + (m.metrics?.ttftMs || 0), 0) / scored.length) : null;
+    const avgTps = scored.length ? (scored.reduce((s, m) => s + (m.metrics?.tps || 0), 0) / scored.length).toFixed(1) : null;
+    const gpuLabel = hardware?.gpus?.[0]?.name || 'CPU';
+    const activePreset = state.preset || preset;
+    const summary = [
+      `### LlamaDeck 实测摘要 · ${shortModelName}`,
+      `- **硬件**：${gpuLabel}`,
+      `- **配置**：ctx=${activePreset.contextSize} · gpuLayers=${activePreset.gpuLayers} · Temp=${temperature} · Top-P=${topP}`,
+      ...(avgTps ? [`- **速度（${scored.length} 轮均值）**：TTFT ${avgTtft} ms · **${avgTps} tok/s**`] : []),
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(summary);
+      toastStore.push('已复制实测摘要卡片（Markdown）。', 'success');
+    } catch {
+      toastStore.push('复制失败，请检查系统剪贴板权限。', 'error');
+    }
+  };
+
   const shortModelName = (modelName.split(/[\\/]/).pop() || modelName).replace(/\.gguf$/i, '');
   const ctxLimit = Math.max(512, (state.preset || preset).contextSize || 4096);
   const usedTok =
@@ -928,7 +950,20 @@ export default function PlaygroundView({
         <div className="s-chat-title-wrap">
           <strong className="s-section-title" title={`${modelName} · ${state.endpoint}`}>
             <UiIcon name="message" size={15} />
-            {serverModels.length > 1 ? (
+            {pool && Object.keys(pool.instances).length > 1 && onSelectInstance ? (
+              <select
+                className="s-router-model-select"
+                aria-label="切换运行中的实例"
+                value={pool.activeId}
+                onChange={(event) => onSelectInstance(event.target.value)}
+              >
+                {Object.entries(pool.instances).map(([id, inst]) => (
+                  <option key={id} value={id}>
+                    {inst.preset?.name || id} (:{inst.preset?.port || 8080})
+                  </option>
+                ))}
+              </select>
+            ) : serverModels.length > 1 ? (
               <select
                 className="s-router-model-select"
                 aria-label="选择当前测试模型"
@@ -1483,6 +1518,9 @@ export default function PlaygroundView({
                   </button>
                   <button type="button" className="s-icon-btn-sm" title="下载 Markdown" aria-label="下载 Markdown" onClick={() => exportChatFile('md')}>
                     <UiIcon name="download" size={12} />
+                  </button>
+                  <button type="button" className="s-icon-btn-sm" title="复制实测摘要（含硬件与速度）" aria-label="复制实测摘要" onClick={() => void copySessionSummary()}>
+                    <UiIcon name="sparkles" size={12} />
                   </button>
                   <button type="button" className="s-icon-btn-sm" title="下载 JSON" aria-label="下载 JSON" onClick={() => exportChatFile('json')}>
                     <UiIcon name="file" size={12} />

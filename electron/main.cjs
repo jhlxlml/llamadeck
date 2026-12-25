@@ -522,6 +522,15 @@ function registerIpc() {
     req.on('timeout', () => { req.destroy(); reject(Error('连接 GitHub Releases 超时')); });
     req.on('error', error => reject(error));
   }));
+  let activeEngineDownload = null;
+  ipcMain.handle('engine:download-cancel', () => {
+    if (activeEngineDownload) {
+      activeEngineDownload.cancel();
+      activeEngineDownload = null;
+      return true;
+    }
+    return false;
+  });
   ipcMain.handle('engine:download-release', async (_event, input) => {
     const url = String(input?.url || '');
     const name = String(input?.name || 'llama-release.zip').replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -533,7 +542,12 @@ function registerIpc() {
     fs.mkdirSync(baseDir, { recursive: true });
     const targetDir = path.join(baseDir, name.replace(/\.zip$/i, ''));
     const zipPath = path.join(baseDir, `${name}.downloading.zip`);
+    const sendProgress = payload => {
+      if (win && !win.isDestroyed()) win.webContents.send('engine:download-progress', { name, ...payload });
+    };
+    let cancelled = false;
     const downloadFile = (targetUrl, depth = 0) => new Promise((resolve, reject) => {
+      if (cancelled) { reject(Error('已取消下载')); return; }
       if (depth > 5) { reject(Error('重定向次数过多')); return; }
       const req = https.get(targetUrl, { headers: { 'User-Agent': 'LlamaDeck' }, timeout: 30000 }, res => {
         if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
@@ -542,20 +556,51 @@ function registerIpc() {
           return;
         }
         if (res.statusCode !== 200) { res.resume(); reject(Error(`下载失败 (HTTP ${res.statusCode})`)); return; }
+        const totalBytes = Number(res.headers['content-length']) || 0;
+        let receivedBytes = 0;
+        let lastEmit = 0;
+        const startedAt = Date.now();
         const out = fs.createWriteStream(zipPath);
+        activeEngineDownload = {
+          cancel: () => {
+            cancelled = true;
+            try { req.destroy(); } catch {}
+            try { res.destroy(); } catch {}
+            try { out.destroy(); } catch {}
+          },
+        };
+        res.on('data', chunk => {
+          receivedBytes += chunk.length;
+          const now = Date.now();
+          if (now - lastEmit >= 180) {
+            lastEmit = now;
+            const elapsedSec = Math.max(0.1, (now - startedAt) / 1000);
+            const percent = totalBytes > 0 ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : 0;
+            sendProgress({ phase: 'downloading', percent, receivedBytes, totalBytes, speedBps: Math.round(receivedBytes / elapsedSec) });
+          }
+        });
         res.pipe(out);
-        out.on('finish', () => out.close(() => resolve()));
-        out.on('error', reject);
+        out.on('finish', () => out.close(() => {
+          if (cancelled) reject(Error('已取消下载'));
+          else resolve();
+        }));
+        out.on('error', err => reject(cancelled ? Error('已取消下载') : err));
+        res.on('error', err => reject(cancelled ? Error('已取消下载') : err));
       });
+      activeEngineDownload = { cancel: () => { cancelled = true; try { req.destroy(); } catch {} } };
       req.on('timeout', () => { req.destroy(); reject(Error('下载超时')); });
-      req.on('error', reject);
+      req.on('error', err => reject(cancelled ? Error('已取消下载') : err));
     });
     try {
+      sendProgress({ phase: 'downloading', percent: 0, receivedBytes: 0, totalBytes: 0, speedBps: 0 });
       await downloadFile(url);
+      sendProgress({ phase: 'extracting', percent: 100, receivedBytes: 0, totalBytes: 0, speedBps: 0 });
       fs.mkdirSync(targetDir, { recursive: true });
       await execute('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${targetDir.replace(/'/g, "''")}' -Force`], 120000);
+      sendProgress({ phase: 'done', percent: 100, receivedBytes: 0, totalBytes: 0, speedBps: 0 });
       return await engineRecord(targetDir);
     } finally {
+      activeEngineDownload = null;
       try { fs.rmSync(zipPath, { force: true }); } catch {}
     }
   });

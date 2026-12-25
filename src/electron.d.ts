@@ -26,6 +26,8 @@ declare global {
       engineDevices?: (engine: Engine) => Promise<{ id: string; label: string }[]>;
       checkEngineRelease?: () => Promise<{ tag: string; url: string; publishedAt: string; assets?: { name: string; url: string; sizeMB: number }[] }>;
       downloadEngineRelease?: (input: { name: string; url: string }) => Promise<Engine | undefined>;
+      cancelEngineDownload?: () => Promise<boolean>;
+      onEngineDownloadProgress?: (callback: (payload: { name: string; phase: 'downloading' | 'extracting' | 'done'; percent: number; receivedBytes: number; totalBytes: number; speedBps: number }) => void) => () => void;
       scanLibrary?: (value: { directories: string[]; favorites: string[]; recentModels?: string[] }) => Promise<{ models: Model[]; assets: Asset[]; warnings: string[] }>;
       scanModels: (value: { directories: string[]; favorites: string[]; recentModels?: string[] }) => Promise<Model[]>;
       scanAssets: (directories: string[]) => Promise<Asset[]>;
