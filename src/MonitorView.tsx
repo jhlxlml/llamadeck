@@ -14,6 +14,8 @@ type Sample = {
 };
 
 const formatGB = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
+const formatTemp = (tempC: number | null | undefined, decimals = 1) =>
+  tempC !== null && tempC !== undefined && Number.isFinite(tempC) ? `${tempC.toFixed(decimals)}°C` : 'N/A';
 const formatUptime = (sec: number) => {
   const days = Math.floor(sec / 86400);
   const hours = Math.floor((sec % 86400) / 3600);
@@ -86,6 +88,7 @@ function Sparkline({
   tone = 'accent',
   label,
   current,
+  windowSec,
 }: {
   values: (number | null)[];
   max?: number;
@@ -93,16 +96,26 @@ function Sparkline({
   tone?: 'accent' | 'cool' | 'warm' | 'hot';
   label: string;
   current: string;
+  windowSec: number;
 }) {
   const gradId = useId();
-  const clean = values.map((v) => (v === null ? 0 : Math.max(0, Math.min(max, v))));
-  const width = 260;
-  const height = 64;
-  const step = clean.length > 1 ? width / (clean.length - 1) : width;
-  const points = clean.map((v, i) => `${(i * step).toFixed(1)},${(height - 4 - (v / max) * (height - 10)).toFixed(1)}`);
-  const linePath = points.length > 1 ? `M ${points.join(' L ')}` : `M 0,${height - 4} L ${width},${height - 4}`;
+  const numeric = values.filter((v): v is number => v !== null && Number.isFinite(v));
+  const clean = values.map((v) => (v === null || !Number.isFinite(v) ? 0 : Math.max(0, Math.min(max, v))));
+  const plot = clean.length === 1 ? [clean[0], clean[0]] : clean;
+  const width = 300;
+  const height = 72;
+  const padY = 6;
+  const usableH = height - padY * 2;
+  const toY = (v: number) => height - padY - (v / max) * usableH;
+  const step = plot.length > 1 ? width / (plot.length - 1) : width;
+  const points = plot.map((v, i) => `${(i * step).toFixed(1)},${toY(v).toFixed(1)}`);
+  const linePath = points.length > 1 ? `M ${points.join(' L ')}` : `M 0,${height - padY} L ${width},${height - padY}`;
   const areaPath = `${linePath} L ${width},${height} L 0,${height} Z`;
-  const lastPoint = points[points.length - 1]?.split(',') || ['0', String(height - 4)];
+  const lastVal = plot[plot.length - 1] ?? 0;
+  const dotTopPct = ((toY(lastVal) / height) * 100).toFixed(2);
+  const peak = numeric.length ? Math.max(...numeric) : null;
+  const avg = numeric.length ? numeric.reduce((a, b) => a + b, 0) / numeric.length : null;
+  const fmtStat = (v: number) => (unit === '°C' ? `${v.toFixed(1)}°C` : `${Math.round(v)}${unit}`);
 
   return (
     <div className={`s-card s-spark-card s-spark-${tone}`}>
@@ -110,20 +123,29 @@ function Sparkline({
         <span>{label}</span>
         <strong>{current}</strong>
       </div>
-      <svg className="s-spark-svg" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="currentColor" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="currentColor" stopOpacity="0.01" />
-          </linearGradient>
-        </defs>
-        <path className="s-spark-area" d={areaPath} fill={`url(#${gradId})`} />
-        <path className="s-spark-line" d={linePath} />
-        <circle className="s-spark-dot" cx={lastPoint[0]} cy={lastPoint[1]} r="3.2" />
-      </svg>
+      <div className="s-spark-plot">
+        <span className="s-spark-y s-spark-y-top">{max}{unit}</span>
+        <span className="s-spark-y s-spark-y-mid">{Math.round(max / 2)}{unit}</span>
+        <svg className="s-spark-svg" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="currentColor" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="currentColor" stopOpacity="0.01" />
+            </linearGradient>
+          </defs>
+          <line className="s-spark-gridline" x1="0" y1={padY} x2={width} y2={padY} vectorEffect="non-scaling-stroke" />
+          <line className="s-spark-gridline" x1="0" y1={height / 2} x2={width} y2={height / 2} vectorEffect="non-scaling-stroke" />
+          <path className="s-spark-area" d={areaPath} fill={`url(#${gradId})`} />
+          <path className="s-spark-line" d={linePath} vectorEffect="non-scaling-stroke" />
+        </svg>
+        <i className="s-spark-live-dot" style={{ top: `${dotTopPct}%` }} aria-hidden="true" />
+      </div>
       <div className="s-spark-foot">
-        <small>0{unit}</small>
-        <small>{max}{unit}</small>
+        <small>{windowSec > 0 ? `-${windowSec}s` : '采样中'}</small>
+        <small className="s-spark-stats">
+          {peak !== null && avg !== null ? `均值 ${fmtStat(avg)} · 峰值 ${fmtStat(peak)}` : '—'}
+        </small>
+        <small>现在</small>
       </div>
     </div>
   );
@@ -288,7 +310,7 @@ export default function MonitorView({ state }: { state: ServerState }) {
                   </h2>
                   <span className={`s-thermal-pill ${gTone}`}>
                     <UiIcon name="thermometer" size={13} />
-                    {gpu.tempC !== null ? `${gpu.tempC}°C · ${gLabel}` : 'N/A'}
+                    {gpu.tempC !== null ? `${formatTemp(gpu.tempC, 1)} · ${gLabel}` : 'N/A'}
                   </span>
                 </div>
                 <div className="s-gpu-main">
@@ -296,7 +318,7 @@ export default function MonitorView({ state }: { state: ServerState }) {
                     <RingGauge
                       size={96}
                       percent={gpu.tempC !== null ? Math.min(100, Math.round((gpu.tempC / 95) * 100)) : 0}
-                      valueText={gpu.tempC !== null ? `${gpu.tempC}°` : '—'}
+                      valueText={gpu.tempC !== null ? `${Math.round(gpu.tempC)}°` : '—'}
                       subText="TEMP"
                       tone={gTone === 'none' ? 'accent' : gTone}
                     />
@@ -343,53 +365,64 @@ export default function MonitorView({ state }: { state: ServerState }) {
         )}
       </section>
 
-      {/* Live 60s Trend Sparklines */}
-      {history.length > 1 && (
+      {/* Live Trend Sparklines */}
+      {history.length > 0 && (() => {
+        const stepSec = intervalMs > 0 ? Math.round(intervalMs / 1000) : 2;
+        const windowSec = Math.max(0, (history.length - 1) * stepSec);
+        return (
         <section className="s-spark-grid" aria-label={t.monitor.trendsTitle}>
           <Sparkline
             label={t.monitor.cpuTitle}
             values={history.map((s) => s.cpuPercent)}
-            current={`${snapshot?.cpu.usagePercent ?? 0}%`}
+            current={`${Math.round(snapshot?.cpu.usagePercent ?? 0)}%`}
             tone="accent"
+            windowSec={windowSec}
           />
           <Sparkline
             label={t.monitor.gpuTemp}
             values={history.map((s) => s.gpuTempC)}
             max={100}
             unit="°C"
-            current={snapshot?.gpus[0]?.tempC !== null && snapshot?.gpus[0]?.tempC !== undefined ? `${snapshot.gpus[0].tempC}°C` : 'N/A'}
+            current={formatTemp(snapshot?.gpus[0]?.tempC, 1)}
             tone={thermalTone(snapshot?.gpus[0]?.tempC ?? null) === 'none' ? 'cool' : (thermalTone(snapshot?.gpus[0]?.tempC ?? null) as 'cool' | 'warm' | 'hot')}
+            windowSec={windowSec}
           />
           <Sparkline
             label={t.monitor.memTitle}
             values={history.map((s) => s.memPercent)}
-            current={`${snapshot?.memory.usedPercent ?? 0}%`}
+            current={`${Math.round(snapshot?.memory.usedPercent ?? 0)}%`}
             tone="cool"
+            windowSec={windowSec}
           />
         </section>
-      )}
+        );
+      })()}
 
       {/* Storage & Host / Service Overview */}
       <section className="s-monitor-bottom">
         <div className="s-card">
           <h2 className="s-section-title"><UiIcon name="hard-drive" size={16} />{t.monitor.storageTitle}</h2>
           <div className="s-disk-list">
-            {(snapshot?.disks || []).map((disk) => (
-              <div key={disk.mount} className="s-disk-item">
-                <div className="s-metric-head">
-                  <strong>{disk.mount}</strong>
-                  <span>
-                    {disk.freeGB} GB {t.monitor.freeSpace} / {disk.totalGB} GB ({disk.usedPercent}%)
-                  </span>
+            {(snapshot?.disks || []).length ? (
+              (snapshot?.disks || []).map((disk) => (
+                <div key={disk.mount} className="s-disk-item">
+                  <div className="s-metric-head">
+                    <strong>{disk.mount}</strong>
+                    <span>
+                      {Number(disk.freeGB).toFixed(1)} GB {t.monitor.freeSpace} / {Number(disk.totalGB).toFixed(0)} GB ({Math.round(disk.usedPercent)}%)
+                    </span>
+                  </div>
+                  <div className="s-progress-track">
+                    <div
+                      className={`s-progress-fill ${disk.usedPercent >= 90 ? 'danger' : ''}`}
+                      style={{ width: `${disk.usedPercent}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="s-progress-track">
-                  <div
-                    className={`s-progress-fill ${disk.usedPercent >= 90 ? 'danger' : ''}`}
-                    style={{ width: `${disk.usedPercent}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+              ))
+            ) : (
+              <p className="s-directory-empty">{t.common.loading}</p>
+            )}
           </div>
         </div>
 

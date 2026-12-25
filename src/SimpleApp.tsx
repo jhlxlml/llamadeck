@@ -739,13 +739,13 @@ export default function SimpleApp() {
               <button
                 type="button"
                 className="s-sidebar-hw"
-                title={`${label} · ${usedGB} / ${totalGB} GB${gpu?.tempC != null ? ` · ${gpu.tempC}°C` : ''}`}
+                title={`${label} · ${usedGB} / ${totalGB} GB${gpu?.tempC != null ? ` · ${gpu.tempC.toFixed(1)}°C` : ''}`}
                 onClick={() => setPage('monitor')}
               >
                 <div className="s-sidebar-hw-head">
                   <span className="s-sidebar-hw-name"><UiIcon name="cpu" size={13} />{label}</span>
                   <span className="s-sidebar-hw-val">
-                    {usedGB}/{totalGB}G{gpu?.tempC != null ? ` · ${gpu.tempC}°C` : ''}
+                    {usedGB}/{totalGB}G{gpu?.tempC != null ? ` · ${Math.round(gpu.tempC)}°C` : ''}
                   </span>
                 </div>
                 <div className="s-sidebar-hw-bar">
