@@ -1867,6 +1867,8 @@
 .s-md-table th, .s-md-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; }
 .s-md-table th { background: var(--panel-muted); font-weight: 600; color: var(--text); }
 .s-md-table tr:last-child td { border-bottom: 0; }
+.s-math-inline { font-family: "Cambria Math", "Times New Roman", Georgia, serif; font-size: 1.04em; color: var(--text); padding: 0 2px; }
+.s-math-block { font-family: "Cambria Math", "Times New Roman", Georgia, serif; font-size: 15px; line-height: 1.7; text-align: center; padding: 10px 14px; margin: 6px 0; border-radius: 9px; background: var(--panel-muted); border: 1px solid var(--line); overflow-x: auto; color: var(--text); }
 .s-chat-inline-edit { display: flex; flex-direction: column; gap: 8px; }
 .s-chat-inline-edit textarea { width: 100%; min-height: 68px; font-size: var(--text-sm); }
 .s-router-model-select { width: auto; max-width: 260px; min-height: 30px; height: 30px; padding: 2px 8px; font-size: 12.5px; }

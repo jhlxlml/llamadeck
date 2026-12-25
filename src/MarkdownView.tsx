@@ -73,9 +73,57 @@ function highlightCode(code: string, lang: string): ReactNode[] {
   return nodes;
 }
 
+const LATEX_SYMBOLS: Record<string, string> = {
+  '\\alpha': 'α', '\\beta': 'β', '\\gamma': 'γ', '\\delta': 'δ', '\\epsilon': 'ε', '\\varepsilon': 'ε',
+  '\\zeta': 'ζ', '\\eta': 'η', '\\theta': 'θ', '\\lambda': 'λ', '\\mu': 'μ', '\\nu': 'ν', '\\xi': 'ξ',
+  '\\pi': 'π', '\\rho': 'ρ', '\\sigma': 'σ', '\\tau': 'τ', '\\phi': 'φ', '\\varphi': 'φ', '\\chi': 'χ',
+  '\\psi': 'ψ', '\\omega': 'ω', '\\Gamma': 'Γ', '\\Delta': 'Δ', '\\Theta': 'Θ', '\\Lambda': 'Λ',
+  '\\Pi': 'Π', '\\Sigma': 'Σ', '\\Phi': 'Φ', '\\Psi': 'Ψ', '\\Omega': 'Ω',
+  '\\times': '×', '\\div': '÷', '\\pm': '±', '\\mp': '∓', '\\cdot': '·', '\\cdots': '⋯', '\\ldots': '…',
+  '\\le': '≤', '\\leq': '≤', '\\ge': '≥', '\\geq': '≥', '\\neq': '≠', '\\ne': '≠', '\\approx': '≈',
+  '\\equiv': '≡', '\\sim': '∼', '\\propto': '∝', '\\infty': '∞', '\\partial': '∂', '\\nabla': '∇',
+  '\\sum': '∑', '\\prod': '∏', '\\int': '∫', '\\to': '→', '\\rightarrow': '→', '\\leftarrow': '←',
+  '\\Rightarrow': '⇒', '\\Leftarrow': '⇐', '\\Leftrightarrow': '⇔', '\\iff': '⇔',
+  '\\in': '∈', '\\notin': '∉', '\\subset': '⊂', '\\subseteq': '⊆', '\\cup': '∪', '\\cap': '∩',
+  '\\forall': '∀', '\\exists': '∃', '\\neg': '¬', '\\land': '∧', '\\lor': '∨', '\\degree': '°',
+  '\\quad': '  ', '\\qquad': '    ', '\\,': ' ', '\\;': ' ', '\\:': ' ', '\\!': '', '\\left': '', '\\right': '',
+};
+
+function formatLatexText(expr: string): string {
+  let s = expr.trim();
+  s = s.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]*)\}/g, '$1');
+  s = s.replace(/\\sqrt\{([^{}]*)\}/g, '√($1)');
+  s = s.replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)');
+  for (const [cmd, sym] of Object.entries(LATEX_SYMBOLS)) {
+    if (s.includes(cmd)) {
+      const escaped = cmd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      s = s.replace(new RegExp(`${escaped}(?![a-zA-Z])`, 'g'), sym);
+    }
+  }
+  return s.replace(/[{}]/g, '').replace(/\s{3,}/g, '  ').trim();
+}
+
+function renderMathNodes(expr: string, keyPrefix: string): ReactNode {
+  const formatted = formatLatexText(expr);
+  const parts: ReactNode[] = [];
+  const regex = /(\^\{[^}]+\}|\^[A-Za-z0-9+-]|_\{[^}]+\}|_[A-Za-z0-9+-])/g;
+  let last = 0;
+  let k = 0;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(formatted)) !== null) {
+    if (m.index > last) parts.push(formatted.slice(last, m.index));
+    const tok = m[0];
+    const inner = tok.slice(1).replace(/^\{|\}$/g, '');
+    parts.push(tok.startsWith('^') ? <sup key={`${keyPrefix}-${k++}`}>{inner}</sup> : <sub key={`${keyPrefix}-${k++}`}>{inner}</sub>);
+    last = m.index + tok.length;
+  }
+  if (last < formatted.length) parts.push(formatted.slice(last));
+  return parts;
+}
+
 function renderInline(line: string) {
   const parts: ReactNode[] = [];
-  const regex = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g;
+  const regex = /(`[^`]+`|\$\$[^$]+\$\$|\\\([^)]+\\\)|\$(?!\s)[^$\n]+?(?<!\s)\$|\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g;
   let last = 0;
   let match: RegExpExecArray | null;
   let key = 0;
@@ -84,6 +132,12 @@ function renderInline(line: string) {
     const token = match[0];
     if (token.startsWith('`')) {
       parts.push(<code key={key++} className="s-md-inline">{token.slice(1, -1)}</code>);
+    } else if (token.startsWith('$$')) {
+      parts.push(<span key={key++} className="s-math-inline">{renderMathNodes(token.slice(2, -2), `mi-${key}`)}</span>);
+    } else if (token.startsWith('\\(')) {
+      parts.push(<span key={key++} className="s-math-inline">{renderMathNodes(token.slice(2, -2), `mi-${key}`)}</span>);
+    } else if (token.startsWith('$')) {
+      parts.push(<span key={key++} className="s-math-inline">{renderMathNodes(token.slice(1, -1), `mi-${key}`)}</span>);
     } else if (token.startsWith('**')) {
       parts.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
     } else if (token.startsWith('*')) {
@@ -144,6 +198,37 @@ function renderTextBlock(content: string, blockKey: number) {
 
   for (let idx = 0; idx < lines.length; idx += 1) {
     const line = lines[idx];
+
+    // Block LaTeX math ($$ ... $$ or \[ ... \])
+    const singleMath = line.trim().match(/^(?:\$\$(.+)\$\$|\\\[(.+)\\\])$/);
+    if (singleMath) {
+      flushLists(`mb-${blockKey}-${idx}`);
+      nodes.push(
+        <div key={`mb-${blockKey}-${idx}`} className="s-math-block">
+          {renderMathNodes(singleMath[1] || singleMath[2], `mb-${blockKey}-${idx}`)}
+        </div>,
+      );
+      continue;
+    }
+    if (line.trim() === '$$' || line.trim() === '\\[') {
+      flushLists(`mbm-${blockKey}-${idx}`);
+      const endTok = line.trim() === '$$' ? '$$' : '\\]';
+      const mathLines: string[] = [];
+      let j = idx + 1;
+      while (j < lines.length && lines[j].trim() !== endTok) {
+        mathLines.push(lines[j]);
+        j += 1;
+      }
+      if (j < lines.length) {
+        idx = j;
+        nodes.push(
+          <div key={`mbm-${blockKey}-${idx}`} className="s-math-block">
+            {renderMathNodes(mathLines.join(' '), `mbm-${blockKey}-${idx}`)}
+          </div>,
+        );
+        continue;
+      }
+    }
 
     // Markdown Table detection
     if (line.includes('|') && idx + 1 < lines.length && isTableSeparator(lines[idx + 1])) {

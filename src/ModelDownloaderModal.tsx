@@ -3,6 +3,25 @@ import type { ModelDownloadProgress, OnlineModelFile, OnlineModelRepo, OnlineMod
 import UiIcon from './UiIcon';
 import { toastStore } from './toast-store';
 
+function parseDirectRepo(raw: string): { repoId: string; detectedSource?: OnlineModelSource } | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const ms = s.match(/modelscope\.cn\/models\/([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)/i);
+  if (ms) return { repoId: ms[1], detectedSource: 'modelscope' };
+  const hf = s.match(/(?:huggingface\.co|hf-mirror\.com)\/([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)/i);
+  if (hf) return { repoId: hf[1], detectedSource: s.includes('hf-mirror.com') ? 'hf-mirror' : undefined };
+  if (/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(s)) return { repoId: s };
+  return null;
+}
+
+const isRecommendedQuant = (file: OnlineModelFile) => {
+  const q = (file.quant || '').toUpperCase();
+  const n = file.filename.toLowerCase();
+  if (n.includes('mmproj')) return '视觉投影';
+  if (/^(Q4_K_M|Q4_K_XL|UD-Q4_K_XL|Q5_K_M|Q8_0)$/.test(q)) return '推荐';
+  return '';
+};
+
 const quickQueries = ['Qwen2.5-7B', 'DeepSeek-R1', 'Gemma-3', 'Llama-3.2'];
 
 const fmtSpeed = (bps: number) =>
@@ -58,10 +77,35 @@ export default function ModelDownloaderModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const selectRepo = async (repoId: string, sourceOverride?: OnlineModelSource) => {
+    if (typeof window.llama?.listRepoFiles !== 'function') return;
+    const effectiveSource = sourceOverride || source;
+    setSelectedRepo(repoId);
+    setFilesLoading(true);
+    setError('');
+    try {
+      const list = await window.llama.listRepoFiles({ repoId, source: effectiveSource });
+      setFiles(list);
+      if (!list.length) setError('该仓库主分支下未找到 .gguf 文件。');
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setFilesLoading(false);
+    }
+  };
+
   const runSearch = async (queryOverride?: string) => {
     if (typeof window.llama?.searchOnlineModels !== 'function') return;
     const q = (queryOverride ?? searchText).trim();
     if (queryOverride !== undefined) setSearchText(queryOverride);
+    const direct = parseDirectRepo(q);
+    if (direct) {
+      const nextSource = direct.detectedSource || source;
+      if (direct.detectedSource && direct.detectedSource !== source) setSource(direct.detectedSource);
+      setRepos([{ id: direct.repoId, downloads: 0, likes: 0, lastModified: '' }]);
+      await selectRepo(direct.repoId, nextSource);
+      return;
+    }
     setSearching(true);
     setError('');
     setSelectedRepo('');
@@ -74,22 +118,6 @@ export default function ModelDownloaderModal({
       setError(String(err));
     } finally {
       setSearching(false);
-    }
-  };
-
-  const selectRepo = async (repoId: string) => {
-    if (typeof window.llama?.listRepoFiles !== 'function') return;
-    setSelectedRepo(repoId);
-    setFilesLoading(true);
-    setError('');
-    try {
-      const list = await window.llama.listRepoFiles({ repoId, source });
-      setFiles(list);
-      if (!list.length) setError('该仓库主分支下未找到 .gguf 文件。');
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setFilesLoading(false);
     }
   };
 
@@ -195,7 +223,7 @@ export default function ModelDownloaderModal({
           <input
             type="text"
             value={searchText}
-            placeholder="搜索模型仓库（如 Qwen2.5-7B、DeepSeek-R1、Gemma-3）"
+            placeholder="搜索模型关键词，或直接粘贴 HF / 魔搭 仓库链接与 org/repo"
             onChange={(event) => setSearchText(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') void runSearch();
@@ -251,12 +279,15 @@ export default function ModelDownloaderModal({
             <div className="s-downloader-col-title">GGUF 文件 ({files.length})</div>
             <div className="s-downloader-list">
               {filesLoading && <div className="s-downloader-empty">正在获取仓库文件列表…</div>}
-              {!filesLoading && files.map((file) => (
+              {!filesLoading && files.map((file) => {
+                const badge = isRecommendedQuant(file);
+                return (
                 <div key={file.path} className="s-downloader-file">
                   <div className="s-downloader-file-info">
                     <strong title={file.filename}>{file.filename}</strong>
                     <div className="s-model-tags">
                       <span className="s-tag accent">{file.quant}</span>
+                      {badge && <span className={`s-tag ${badge === '推荐' ? 'fit-optimal' : ''}`}>{badge}</span>}
                       <span className="s-tag">{file.sizeGB} GB</span>
                       {file.shardCount && file.shardCount > 1 && <span className="s-tag">{file.shardCount} 分片整组下载</span>}
                     </div>
@@ -272,7 +303,8 @@ export default function ModelDownloaderModal({
                     <UiIcon name="download" size={14} />
                   </button>
                 </div>
-              ))}
+                );
+              })}
               {!filesLoading && !files.length && (
                 <div className="s-downloader-empty">{selectedRepo ? '未找到 .gguf 文件' : '点击左侧仓库查看可选量化版本'}</div>
               )}
