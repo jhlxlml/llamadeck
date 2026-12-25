@@ -479,8 +479,8 @@ export default function MatrixBenchmarkModal({
         </div>
 
         {matrixMode !== 'history' && (
-          <div className="s-section-heading">
-            <div className="s-settings-buttons">
+          <div className="s-matrix-toolbar">
+            <div className="s-matrix-opts">
               <label className="s-check">
                 <input type="checkbox" checked={runSpeed} disabled={running} onChange={(e) => setRunSpeed(e.target.checked)} />
                 <span>吞吐测速 (2 轮)</span>
@@ -521,13 +521,11 @@ export default function MatrixBenchmarkModal({
             {primaryModels.map((m) => {
               const checked = selectedPaths.includes(m.path);
               return (
-                <label key={m.path} className="s-prompt-lib-item" style={{ cursor: 'pointer' }}>
-                  <div className="s-storage-row-info">
-                    <input type="checkbox" checked={checked} disabled={running} onChange={() => toggleSelect(m.path)} />
-                    <div className="s-setting-row-text">
-                      <strong>{m.name}</strong>
-                      <small>{m.quantization || '未知量化'} · {(m.size / 1073741824).toFixed(1)} GB</small>
-                    </div>
+                <label key={m.path} className={`s-matrix-model-item ${checked ? 'selected' : ''}`}>
+                  <input type="checkbox" checked={checked} disabled={running} onChange={() => toggleSelect(m.path)} />
+                  <div className="s-setting-row-text">
+                    <strong>{m.name}</strong>
+                    <small>{m.quantization || '未知量化'} · {(m.size / 1073741824).toFixed(1)} GB</small>
                   </div>
                 </label>
               );
