@@ -7,6 +7,7 @@ export type MonitorSample = {
   memPercent: number;
   gpuTempC: number | null;
   gpuUtil: number | null;
+  gpuVramPercent: number | null;
 };
 
 const MAX_SAMPLES = 180;
@@ -28,13 +29,15 @@ export const monitorHistory = {
       notify();
       return;
     }
+    const g0 = snapshot.gpus[0];
     const next: MonitorSample = {
       at,
       cpuPercent: snapshot.cpu.usagePercent,
       cpuTempC: snapshot.cpu.tempC,
       memPercent: snapshot.memory.usedPercent,
-      gpuTempC: snapshot.gpus[0]?.tempC ?? null,
-      gpuUtil: snapshot.gpus[0]?.utilPercent ?? null,
+      gpuTempC: g0?.tempC ?? null,
+      gpuUtil: g0?.utilPercent ?? null,
+      gpuVramPercent: g0 && g0.memTotalMB > 0 ? Math.round((g0.memUsedMB / g0.memTotalMB) * 100) : null,
     };
     samples = samples.length >= MAX_SAMPLES ? [...samples.slice(samples.length - MAX_SAMPLES + 1), next] : [...samples, next];
     notify();

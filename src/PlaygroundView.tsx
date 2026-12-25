@@ -7,7 +7,18 @@ import PromptLibraryModal, { loadCustomPrompts, saveCustomPrompts, type CustomPr
 import HotPromptsModal from './components/HotPromptsModal';
 import { evaluateConcurrencyLimit } from './auto-tune';
 import { estimateTokens, retrieveRelevantChunks } from './utils/doc-rag';
-import { EVAL_CASES, type EvalCaseResult, type EvalSuiteReport } from './utils/eval-suite';
+import {
+  appendEvalHistory,
+  EVAL_CASES,
+  loadCustomEvalCases,
+  loadEvalHistory,
+  saveCustomEvalCases,
+  toEvalCase,
+  type CustomEvalCase,
+  type EvalCaseResult,
+  type EvalSuiteReport,
+} from './utils/eval-suite';
+import EvalSuiteModal from './components/EvalSuiteModal';
 import { toastStore } from './toast-store';
 import { useI18n } from './i18n-context';
 
@@ -159,6 +170,9 @@ export default function PlaygroundView({
   const [maxTokens, setMaxTokens] = useState(4096);
   const [evalRunning, setEvalRunning] = useState(false);
   const [evalReport, setEvalReport] = useState<EvalSuiteReport | null>(null);
+  const [evalModalOpen, setEvalModalOpen] = useState(false);
+  const [customEvalCases, setCustomEvalCases] = useState<CustomEvalCase[]>(() => loadCustomEvalCases());
+  const [evalHistory, setEvalHistory] = useState<EvalSuiteReport[]>(() => loadEvalHistory());
   const [input, setInput] = useState('');
   const [attachedImage, setAttachedImage] = useState('');
   const [attachedDoc, setAttachedDoc] = useState<{ name: string; content: string; tokens: number } | null>(null);
@@ -678,13 +692,18 @@ export default function PlaygroundView({
     setBenchmarking(false);
   };
 
-  const runEvalSuite = async () => {
+  const runEvalSuite = async (includeBuiltin = true) => {
     if (streamingId || benchmarking || evalRunning || state.status !== 'ready') return;
+    const cases = [
+      ...(includeBuiltin ? EVAL_CASES : []),
+      ...customEvalCases.map(toEvalCase),
+    ];
+    if (!cases.length) return;
     setEvalRunning(true);
     setEvalReport(null);
     setBenchmarkResult(null);
     const results: EvalCaseResult[] = [];
-    for (const item of EVAL_CASES) {
+    for (const item of cases) {
       const metrics = await runTurn(item.prompt, '', [], null, Math.max(2048, maxTokens));
       if (!metrics) break;
       const answer = activeTextRef.current.trim();
@@ -706,7 +725,7 @@ export default function PlaygroundView({
       const passed = results.filter((r) => r.pass).length;
       const avgTtftMs = Math.round(results.reduce((s, r) => s + r.ttftMs, 0) / results.length);
       const avgTps = Number((results.reduce((s, r) => s + r.tps, 0) / results.length).toFixed(1));
-      setEvalReport({
+      const report: EvalSuiteReport = {
         model: modelName,
         passed,
         total: results.length,
@@ -714,7 +733,9 @@ export default function PlaygroundView({
         avgTtftMs,
         avgTps,
         results,
-      });
+      };
+      setEvalReport(report);
+      setEvalHistory(appendEvalHistory(report));
     }
     setEvalRunning(false);
   };
@@ -997,11 +1018,20 @@ export default function PlaygroundView({
               <button
                 type="button"
                 disabled={Boolean(streamingId) || benchmarking || evalRunning}
-                onClick={() => void runEvalSuite()}
-                title="自动运行 4 维能力测试（字符细节 / 数值比较 / 常识推理 / 严格 JSON）并打分"
+                onClick={() => void runEvalSuite(true)}
+                title="自动运行能力测试（内置 4 维 + 自定义测题）并打分"
               >
                 <UiIcon name="shield" size={13} />
                 {evalRunning ? '评测中…' : '能力评测'}
+              </button>
+              <button
+                type="button"
+                className="s-icon-btn-sm"
+                title="自定义评测题集与历史对比"
+                aria-label="自定义评测题集与历史对比"
+                onClick={() => setEvalModalOpen(true)}
+              >
+                <UiIcon name="sliders" size={13} />
               </button>
               <button type="button" disabled={Boolean(streamingId) || benchmarking} onClick={() => void runBenchmark()} title={concurrencyAdvice.reason}>
                 <UiIcon name="activity" size={13} />
@@ -1565,6 +1595,19 @@ export default function PlaygroundView({
         }}
         onApply={(value) => setSystemPrompt(value)}
         onClose={() => setPromptLibOpen(false)}
+      />
+      <EvalSuiteModal
+        open={evalModalOpen}
+        customCases={customEvalCases}
+        history={evalHistory}
+        running={evalRunning}
+        onSaveCases={(next) => {
+          setCustomEvalCases(next);
+          saveCustomEvalCases(next);
+        }}
+        onClearHistory={() => setEvalHistory([])}
+        onRun={(includeBuiltin) => void runEvalSuite(includeBuiltin)}
+        onClose={() => setEvalModalOpen(false)}
       />
       <HotPromptsModal
         open={hotPromptsOpen}

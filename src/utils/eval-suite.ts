@@ -18,6 +18,8 @@ export type EvalCaseResult = {
 };
 
 export type EvalSuiteReport = {
+  id?: string;
+  createdAt?: string;
   model: string;
   passed: number;
   total: number;
@@ -26,6 +28,110 @@ export type EvalSuiteReport = {
   avgTps: number;
   results: EvalCaseResult[];
 };
+
+export type CustomEvalRule = 'contains' | 'regex' | 'json';
+
+export type CustomEvalCase = {
+  id: string;
+  dimension: string;
+  title: string;
+  prompt: string;
+  rule: CustomEvalRule;
+  expected: string;
+};
+
+const CUSTOM_EVAL_KEY = 'llamadeck_custom_evals_v1';
+const EVAL_HISTORY_KEY = 'llamadeck_eval_history_v1';
+
+export function gradeCustomEval(item: CustomEvalCase, answer: string): { pass: boolean; detail: string } {
+  const text = answer.trim();
+  if (!text) return { pass: false, detail: '无输出内容' };
+  if (item.rule === 'json') {
+    const fenced = text.match(/^```(?:json)?\r?\n([\s\S]*?)```$/i);
+    const raw = fenced ? fenced[1].trim() : text;
+    try {
+      const parsed = JSON.parse(raw);
+      if (item.expected.trim()) {
+        const keys = item.expected.split(/[,，\s]+/).map((k) => k.trim()).filter(Boolean);
+        const missing = keys.filter((k) => !(parsed && typeof parsed === 'object' && k in parsed));
+        if (missing.length) return { pass: false, detail: `JSON 缺少字段：${missing.join(', ')}` };
+      }
+      return { pass: true, detail: '合法 JSON 且字段满足要求' };
+    } catch {
+      return { pass: false, detail: '未能解析为合法 JSON' };
+    }
+  }
+  if (item.rule === 'regex') {
+    try {
+      const re = new RegExp(item.expected, 'i');
+      const pass = re.test(text);
+      return { pass, detail: pass ? `命中正则 /${item.expected}/i` : `未命中正则 /${item.expected}/i` };
+    } catch {
+      return { pass: false, detail: '正则表达式语法无效' };
+    }
+  }
+  const expected = item.expected.trim();
+  if (!expected) return { pass: true, detail: '已输出有效内容' };
+  const pass = text.toLowerCase().includes(expected.toLowerCase());
+  return { pass, detail: pass ? `命中关键词「${expected}」` : `未包含「${expected}」` };
+}
+
+export function toEvalCase(item: CustomEvalCase): EvalCase {
+  return {
+    id: item.id,
+    dimension: item.dimension || '自定义',
+    title: item.title,
+    prompt: item.prompt,
+    grade: (answer) => gradeCustomEval(item, answer),
+  };
+}
+
+export function loadCustomEvalCases(): CustomEvalCase[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_EVAL_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => x && typeof x.prompt === 'string' && typeof x.title === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomEvalCases(cases: CustomEvalCase[]) {
+  try {
+    window.localStorage.setItem(CUSTOM_EVAL_KEY, JSON.stringify(cases.slice(0, 30)));
+  } catch {}
+}
+
+export function loadEvalHistory(): EvalSuiteReport[] {
+  try {
+    const raw = window.localStorage.getItem(EVAL_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function appendEvalHistory(report: EvalSuiteReport): EvalSuiteReport[] {
+  const entry: EvalSuiteReport = {
+    ...report,
+    id: report.id || crypto.randomUUID(),
+    createdAt: report.createdAt || new Date().toISOString(),
+  };
+  const next = [entry, ...loadEvalHistory()].slice(0, 20);
+  try {
+    window.localStorage.setItem(EVAL_HISTORY_KEY, JSON.stringify(next));
+  } catch {}
+  return next;
+}
+
+export function clearEvalHistory() {
+  try {
+    window.localStorage.removeItem(EVAL_HISTORY_KEY);
+  } catch {}
+}
 
 export const EVAL_CASES: EvalCase[] = [
   {

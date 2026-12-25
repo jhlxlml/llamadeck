@@ -10,7 +10,7 @@ const blocks = {
   22: [256, 82], 23: [256, 136], 24: [1, 1], 25: [1, 2], 26: [1, 4], 27: [1, 8], 28: [1, 8],
   29: [256, 56], 30: [1, 2], 34: [256, 54], 35: [256, 66], 39: [32, 17],
 };
-function readGguf(file, { tensors = false } = {}) {
+function readGguf(file, { tensors = false, deep = false } = {}) {
   const metadata = {}, info = { metadata, tensorCount: 0, parameters: 0, unknownTensorTypes: [] };
   let fd;
   try {
@@ -50,7 +50,10 @@ function readGguf(file, { tensors = false } = {}) {
     if (count > stat.size / 12 || info.tensorCount > stat.size / 24) throw Error('GGUF 元数据或 tensor 数量无效');
     for (let i = 0; i < count; i++) {
       const key = string(), type = u32();
-      const keep = /^general\./.test(key) || /context_length$|block_count$|embedding_length$|attention\.head_count(?:_kv)?$|attention\.key_length$|adapter\.type$|clip\.has_.*encoder$/.test(key);
+      const keep =
+        /^general\./.test(key) ||
+        /context_length$|block_count$|embedding_length$|attention\.head_count(?:_kv)?$|attention\.key_length$|adapter\.type$|clip\.has_.*encoder$/.test(key) ||
+        (deep && (/^tokenizer\.chat_template$|^tokenizer\.ggml\.model$|rope\.freq_base$|rope\.scaling\.type$|expert_count$|expert_used_count$/.test(key)));
       const item = value(type, keep); if (keep && item !== undefined) metadata[key] = item;
     }
     if (tensors) {
@@ -80,8 +83,29 @@ function readGguf(file, { tensors = false } = {}) {
   return info;
 }
 function checkGguf(file) {
-  const info = readGguf(file, { tensors: true });
-  return { valid: !info.error, size: info.size, modifiedAt: info.modifiedAt,
+  const info = readGguf(file, { tensors: true, deep: true });
+  const m = info.metadata || {};
+  const arch = typeof m['general.architecture'] === 'string' ? m['general.architecture'] : '';
+  const pick = suffix => {
+    if (arch && m[`${arch}.${suffix}`] !== undefined) return m[`${arch}.${suffix}`];
+    const found = Object.keys(m).find(k => k.endsWith(`.${suffix}`));
+    return found ? m[found] : undefined;
+  };
+  const chatTemplate = typeof m['tokenizer.chat_template'] === 'string' ? m['tokenizer.chat_template'] : '';
+  const details = {
+    ggufVersion: info.version,
+    tensorCount: info.tensorCount,
+    blockCount: Number(pick('block_count')) || undefined,
+    embeddingLength: Number(pick('embedding_length')) || undefined,
+    headCount: Number(pick('attention.head_count')) || undefined,
+    headCountKv: Number(pick('attention.head_count_kv')) || undefined,
+    ropeFreqBase: Number(pick('rope.freq_base')) || undefined,
+    expertCount: Number(pick('expert_count')) || undefined,
+    expertUsedCount: Number(pick('expert_used_count')) || undefined,
+    tokenizerModel: typeof m['tokenizer.ggml.model'] === 'string' ? m['tokenizer.ggml.model'] : undefined,
+    chatTemplate: chatTemplate ? chatTemplate.slice(0, 4000) : undefined,
+  };
+  return { valid: !info.error, size: info.size, modifiedAt: info.modifiedAt, details,
     message: info.error || (info.unknownTensorTypes.length ? `基础结构和 tensor 偏移通过；量化类型 ${info.unknownTensorTypes.join(', ')} 未覆盖完整长度检查。不等同于哈希校验。` : 'GGUF 结构与已知 tensor 数据范围通过；未校验内容哈希。') };
 }
 module.exports = { readGguf, checkGguf };

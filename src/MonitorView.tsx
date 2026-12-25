@@ -82,6 +82,7 @@ function RingGauge({
 
 function Sparkline({
   values,
+  timestamps,
   max = 100,
   unit = '%',
   tone = 'accent',
@@ -89,8 +90,10 @@ function Sparkline({
   current,
   startLabel,
   endLabel,
+  headerExtra,
 }: {
   values: (number | null)[];
+  timestamps: number[];
   max?: number;
   unit?: string;
   tone?: 'accent' | 'cool' | 'warm' | 'hot';
@@ -98,11 +101,14 @@ function Sparkline({
   current: string;
   startLabel: string;
   endLabel: string;
+  headerExtra?: React.ReactNode;
 }) {
   const gradId = useId();
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const numeric = values.filter((v): v is number => v !== null && Number.isFinite(v));
   const clean = values.map((v) => (v === null || !Number.isFinite(v) ? 0 : Math.max(0, Math.min(max, v))));
   const plot = clean.length === 1 ? [clean[0], clean[0]] : clean;
+  const plotTs = timestamps.length === 1 ? [timestamps[0], timestamps[0]] : timestamps;
   const width = 300;
   const height = 72;
   const padY = 6;
@@ -118,13 +124,31 @@ function Sparkline({
   const avg = numeric.length ? numeric.reduce((a, b) => a + b, 0) / numeric.length : null;
   const fmtStat = (v: number) => (unit === '°C' ? `${v.toFixed(1)}°C` : `${Math.round(v)}${unit}`);
 
+  const clampedHover = hoverIdx !== null && plot.length > 0 ? Math.min(plot.length - 1, Math.max(0, hoverIdx)) : null;
+  const hoverXPct = clampedHover !== null && plot.length > 1 ? (clampedHover / (plot.length - 1)) * 100 : 100;
+  const hoverVal = clampedHover !== null ? plot[clampedHover] : null;
+  const hoverYPct = hoverVal !== null ? (toY(hoverVal) / height) * 100 : 0;
+  const hoverTime = clampedHover !== null ? formatClock(plotTs[clampedHover]) : '';
+
   return (
     <div className={`s-card s-spark-card s-spark-${tone}`}>
       <div className="s-spark-head">
-        <span>{label}</span>
+        <div className="s-spark-head-left">
+          <span>{label}</span>
+          {headerExtra}
+        </div>
         <strong>{current}</strong>
       </div>
-      <div className="s-spark-plot">
+      <div
+        className="s-spark-plot"
+        onMouseMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          if (rect.width <= 0 || plot.length <= 1) return;
+          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          setHoverIdx(Math.round(ratio * (plot.length - 1)));
+        }}
+        onMouseLeave={() => setHoverIdx(null)}
+      >
         <span className="s-spark-y s-spark-y-top">{max}{unit}</span>
         <span className="s-spark-y s-spark-y-mid">{Math.round(max / 2)}{unit}</span>
         <svg className="s-spark-svg" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
@@ -139,7 +163,17 @@ function Sparkline({
           <path className="s-spark-area" d={areaPath} fill={`url(#${gradId})`} />
           <path className="s-spark-line" d={linePath} vectorEffect="non-scaling-stroke" />
         </svg>
-        <i className="s-spark-live-dot" style={{ top: `${dotTopPct}%` }} aria-hidden="true" />
+        {clampedHover !== null && hoverVal !== null ? (
+          <>
+            <i className="s-spark-crosshair" style={{ left: `${hoverXPct.toFixed(2)}%` }} aria-hidden="true" />
+            <i className="s-spark-hover-dot" style={{ left: `${hoverXPct.toFixed(2)}%`, top: `${hoverYPct.toFixed(2)}%` }} aria-hidden="true" />
+            <span className={`s-spark-tooltip ${hoverXPct > 65 ? 'align-right' : ''}`} style={{ left: `${hoverXPct.toFixed(2)}%` }}>
+              {hoverTime} · <b>{fmtStat(hoverVal)}</b>
+            </span>
+          </>
+        ) : (
+          <i className="s-spark-live-dot" style={{ top: `${dotTopPct}%` }} aria-hidden="true" />
+        )}
       </div>
       <div className="s-spark-foot">
         <small>{startLabel}</small>
@@ -158,6 +192,7 @@ export default function MonitorView({ state }: { state: ServerState }) {
   const allHistory = useSyncExternalStore(monitorHistory.subscribe, monitorHistory.getSnapshot);
   const [intervalMs, setIntervalMs] = useState<number>(2000);
   const [windowSec, setWindowSec] = useState<60 | 300>(60);
+  const [gpuTrendMetric, setGpuTrendMetric] = useState<'temp' | 'util' | 'vram'>('temp');
   const [loading, setLoading] = useState(false);
   const liveSpeed = useSyncExternalStore(runtimeSpeed.subscribe, runtimeSpeed.getSnapshot);
   const status = serviceStatus(state);
@@ -381,31 +416,59 @@ export default function MonitorView({ state }: { state: ServerState }) {
         const cutoff = latestAt - windowSec * 1000;
         const history = allHistory.filter((s) => s.at >= cutoff);
         const shown = history.length ? history : [allHistory[allHistory.length - 1]];
+        const timestamps = shown.map((s) => s.at);
         const startLabel = formatClock(shown[0]?.at);
         const endLabel = formatClock(shown[shown.length - 1]?.at);
+        const g0 = snapshot?.gpus[0];
+        const gpuVramNow = g0 && g0.memTotalMB > 0 ? Math.round((g0.memUsedMB / g0.memTotalMB) * 100) : null;
+        const gpuSeries =
+          gpuTrendMetric === 'util'
+            ? { label: 'GPU 核心负载', values: shown.map((s) => s.gpuUtil), unit: '%', current: g0?.utilPercent != null ? `${Math.round(g0.utilPercent)}%` : 'N/A', tone: 'accent' as const }
+            : gpuTrendMetric === 'vram'
+              ? { label: 'GPU 显存占用', values: shown.map((s) => s.gpuVramPercent), unit: '%', current: gpuVramNow !== null ? `${gpuVramNow}%` : 'N/A', tone: (gpuVramNow !== null && gpuVramNow >= 88 ? 'hot' : gpuVramNow !== null && gpuVramNow >= 68 ? 'warm' : 'cool') as 'cool' | 'warm' | 'hot' }
+              : { label: t.monitor.gpuTemp, values: shown.map((s) => s.gpuTempC), unit: '°C', current: formatTemp(g0?.tempC, 1), tone: (thermalTone(g0?.tempC ?? null) === 'none' ? 'cool' : thermalTone(g0?.tempC ?? null)) as 'cool' | 'warm' | 'hot' };
         return (
         <section className="s-spark-grid" aria-label={t.monitor.trendsTitle}>
           <Sparkline
             label={t.monitor.cpuTitle}
             values={shown.map((s) => s.cpuPercent)}
+            timestamps={timestamps}
             current={`${Math.round(snapshot?.cpu.usagePercent ?? 0)}%`}
             tone="accent"
             startLabel={startLabel}
             endLabel={endLabel}
           />
           <Sparkline
-            label={t.monitor.gpuTemp}
-            values={shown.map((s) => s.gpuTempC)}
+            label={gpuSeries.label}
+            values={gpuSeries.values}
+            timestamps={timestamps}
             max={100}
-            unit="°C"
-            current={formatTemp(snapshot?.gpus[0]?.tempC, 1)}
-            tone={thermalTone(snapshot?.gpus[0]?.tempC ?? null) === 'none' ? 'cool' : (thermalTone(snapshot?.gpus[0]?.tempC ?? null) as 'cool' | 'warm' | 'hot')}
+            unit={gpuSeries.unit}
+            current={gpuSeries.current}
+            tone={gpuSeries.tone}
             startLabel={startLabel}
             endLabel={endLabel}
+            headerExtra={(
+              <div className="s-spark-tabs" role="tablist" aria-label="GPU 趋势维度">
+                {(['temp', 'util', 'vram'] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={gpuTrendMetric === k}
+                    className={gpuTrendMetric === k ? 'active' : ''}
+                    onClick={() => setGpuTrendMetric(k)}
+                  >
+                    {k === 'temp' ? '温度' : k === 'util' ? '负载' : '显存'}
+                  </button>
+                ))}
+              </div>
+            )}
           />
           <Sparkline
             label={t.monitor.memTitle}
             values={shown.map((s) => s.memPercent)}
+            timestamps={timestamps}
             current={`${Math.round(snapshot?.memory.usedPercent ?? 0)}%`}
             tone="cool"
             startLabel={startLabel}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EVAL_CASES } from './eval-suite';
+import { EVAL_CASES, gradeCustomEval } from './eval-suite';
 
 describe('4-dimension automated capability eval suite', () => {
   it('grades strawberry, decimal, car-wash, and strict JSON responses accurately', () => {
@@ -16,5 +16,12 @@ describe('4-dimension automated capability eval suite', () => {
 
     expect(byId['ifeval-json'].grade('{"ok": true, "sum": 42}').pass).toBe(true);
     expect(byId['ifeval-json'].grade('好的，答案是 ok: true, sum: 42').pass).toBe(false);
+  });
+
+  it('grades custom contains, regex, and json eval cases accurately', () => {
+    expect(gradeCustomEval({ id: '1', dimension: 'SQL', title: 'Select', prompt: 'p', rule: 'contains', expected: 'SELECT' }, 'SELECT * FROM users').pass).toBe(true);
+    expect(gradeCustomEval({ id: '2', dimension: 'Math', title: 'Regex', prompt: 'p', rule: 'regex', expected: '\\b42\\b' }, 'Answer is 42.').pass).toBe(true);
+    expect(gradeCustomEval({ id: '3', dimension: 'JSON', title: 'Keys', prompt: 'p', rule: 'json', expected: 'name,age' }, '{"name":"a","age":1}').pass).toBe(true);
+    expect(gradeCustomEval({ id: '4', dimension: 'JSON', title: 'Missing', prompt: 'p', rule: 'json', expected: 'name,age' }, '{"name":"a"}').pass).toBe(false);
   });
 });
