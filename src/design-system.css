@@ -428,7 +428,7 @@
 .simple-app button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 17%, var(--panel)); border-color: color-mix(in srgb, var(--error) 46%, var(--line)); }
 .simple-app button.s-close { width: 30px; min-height: 30px; height: 30px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
 .simple-app button.s-close:hover:not(:disabled) { background: var(--panel-hover); color: var(--text); }
-.simple-app :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+.simple-app :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
   min-width: 0;
   width: 100%;
   min-height: var(--h-ctrl);
@@ -441,9 +441,9 @@
   font-size: var(--text-sm);
   transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 }
-.simple-app :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):hover:not(:disabled) { border-color: var(--line-strong); }
-.simple-app :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus { background: var(--panel); border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
-.simple-app :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):disabled { opacity: 0.55; cursor: not-allowed; }
+.simple-app :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea):hover:not(:disabled) { border-color: var(--line-strong); }
+.simple-app :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus { background: var(--panel); border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
+.simple-app :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea):disabled { opacity: 0.55; cursor: not-allowed; }
 .simple-app input:is([type="checkbox"], [type="radio"]) {
   width: 15px;
   height: 15px;
