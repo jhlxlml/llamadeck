@@ -4,18 +4,17 @@ import UiIcon from './UiIcon';
 import { useI18n } from './i18n-context';
 import { serviceStatus } from './runtime-status';
 import { runtimeSpeed } from './runtime-log-store';
-
-type Sample = {
-  cpuPercent: number;
-  cpuTempC: number | null;
-  memPercent: number;
-  gpuTempC: number | null;
-  gpuUtil: number | null;
-};
+import { monitorHistory } from './monitor-history-store';
 
 const formatGB = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
 const formatTemp = (tempC: number | null | undefined, decimals = 1) =>
   tempC !== null && tempC !== undefined && Number.isFinite(tempC) ? `${tempC.toFixed(decimals)}°C` : 'N/A';
+const formatClock = (ts?: number) => {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
 const formatUptime = (sec: number) => {
   const days = Math.floor(sec / 86400);
   const hours = Math.floor((sec % 86400) / 3600);
@@ -88,7 +87,8 @@ function Sparkline({
   tone = 'accent',
   label,
   current,
-  windowSec,
+  startLabel,
+  endLabel,
 }: {
   values: (number | null)[];
   max?: number;
@@ -96,7 +96,8 @@ function Sparkline({
   tone?: 'accent' | 'cool' | 'warm' | 'hot';
   label: string;
   current: string;
-  windowSec: number;
+  startLabel: string;
+  endLabel: string;
 }) {
   const gradId = useId();
   const numeric = values.filter((v): v is number => v !== null && Number.isFinite(v));
@@ -141,11 +142,11 @@ function Sparkline({
         <i className="s-spark-live-dot" style={{ top: `${dotTopPct}%` }} aria-hidden="true" />
       </div>
       <div className="s-spark-foot">
-        <small>{windowSec > 0 ? `-${windowSec}s` : '采样中'}</small>
+        <small>{startLabel}</small>
         <small className="s-spark-stats">
           {peak !== null && avg !== null ? `均值 ${fmtStat(avg)} · 峰值 ${fmtStat(peak)}` : '—'}
         </small>
-        <small>现在</small>
+        <small>{endLabel}</small>
       </div>
     </div>
   );
@@ -153,9 +154,10 @@ function Sparkline({
 
 export default function MonitorView({ state }: { state: ServerState }) {
   const { t } = useI18n();
-  const [snapshot, setSnapshot] = useState<HardwareSnapshot | null>(null);
-  const [history, setHistory] = useState<Sample[]>([]);
+  const [snapshot, setSnapshot] = useState<HardwareSnapshot | null>(() => monitorHistory.getLatestHardware());
+  const allHistory = useSyncExternalStore(monitorHistory.subscribe, monitorHistory.getSnapshot);
   const [intervalMs, setIntervalMs] = useState<number>(2000);
+  const [windowSec, setWindowSec] = useState<60 | 300>(60);
   const [loading, setLoading] = useState(false);
   const liveSpeed = useSyncExternalStore(runtimeSpeed.subscribe, runtimeSpeed.getSnapshot);
   const status = serviceStatus(state);
@@ -165,17 +167,8 @@ export default function MonitorView({ state }: { state: ServerState }) {
     setLoading(true);
     try {
       const next = await window.llama.systemMonitor();
+      monitorHistory.push(next);
       setSnapshot(next);
-      setHistory((prev) => [
-        ...prev.slice(-29),
-        {
-          cpuPercent: next.cpu.usagePercent,
-          cpuTempC: next.cpu.tempC,
-          memPercent: next.memory.usedPercent,
-          gpuTempC: next.gpus[0]?.tempC ?? null,
-          gpuUtil: next.gpus[0]?.utilPercent ?? null,
-        },
-      ]);
     } catch {}
     finally {
       setLoading(false);
@@ -207,6 +200,23 @@ export default function MonitorView({ state }: { state: ServerState }) {
           <span>{intervalMs > 0 ? `${t.monitor.refreshRate} ${intervalMs / 1000}s` : t.monitor.paused}</span>
         </div>
         <div className="s-monitor-controls">
+          <div className="s-mode-switch" role="group" aria-label="趋势时间窗口">
+            {(
+              [
+                [60, '1分钟'],
+                [300, '5分钟'],
+              ] as const
+            ).map(([sec, label]) => (
+              <button
+                key={sec}
+                type="button"
+                className={windowSec === sec ? 'active' : ''}
+                onClick={() => setWindowSec(sec)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="s-mode-switch" role="group" aria-label={t.monitor.refreshRate}>
             {[
               [2000, '2s'],
@@ -366,33 +376,40 @@ export default function MonitorView({ state }: { state: ServerState }) {
       </section>
 
       {/* Live Trend Sparklines */}
-      {history.length > 0 && (() => {
-        const stepSec = intervalMs > 0 ? Math.round(intervalMs / 1000) : 2;
-        const windowSec = Math.max(0, (history.length - 1) * stepSec);
+      {allHistory.length > 0 && (() => {
+        const latestAt = allHistory[allHistory.length - 1].at;
+        const cutoff = latestAt - windowSec * 1000;
+        const history = allHistory.filter((s) => s.at >= cutoff);
+        const shown = history.length ? history : [allHistory[allHistory.length - 1]];
+        const startLabel = formatClock(shown[0]?.at);
+        const endLabel = formatClock(shown[shown.length - 1]?.at);
         return (
         <section className="s-spark-grid" aria-label={t.monitor.trendsTitle}>
           <Sparkline
             label={t.monitor.cpuTitle}
-            values={history.map((s) => s.cpuPercent)}
+            values={shown.map((s) => s.cpuPercent)}
             current={`${Math.round(snapshot?.cpu.usagePercent ?? 0)}%`}
             tone="accent"
-            windowSec={windowSec}
+            startLabel={startLabel}
+            endLabel={endLabel}
           />
           <Sparkline
             label={t.monitor.gpuTemp}
-            values={history.map((s) => s.gpuTempC)}
+            values={shown.map((s) => s.gpuTempC)}
             max={100}
             unit="°C"
             current={formatTemp(snapshot?.gpus[0]?.tempC, 1)}
             tone={thermalTone(snapshot?.gpus[0]?.tempC ?? null) === 'none' ? 'cool' : (thermalTone(snapshot?.gpus[0]?.tempC ?? null) as 'cool' | 'warm' | 'hot')}
-            windowSec={windowSec}
+            startLabel={startLabel}
+            endLabel={endLabel}
           />
           <Sparkline
             label={t.monitor.memTitle}
-            values={history.map((s) => s.memPercent)}
+            values={shown.map((s) => s.memPercent)}
             current={`${Math.round(snapshot?.memory.usedPercent ?? 0)}%`}
             tone="cool"
-            windowSec={windowSec}
+            startLabel={startLabel}
+            endLabel={endLabel}
           />
         </section>
         );

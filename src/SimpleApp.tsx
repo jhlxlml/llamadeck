@@ -15,6 +15,7 @@ import { resolveImportedPreset, sanitizePresetForExport } from './utils/preset-i
 import { diffPresetFields } from './preset-diff';
 import { diagnoseFailure } from './startup-diagnostics';
 import { runtimeLogs } from './runtime-log-store';
+import { monitorHistory } from './monitor-history-store';
 import { commandDrafts } from './command-drafts';
 import { serviceStatus } from './runtime-status';
 import { officialViews } from './official-view-state';
@@ -127,7 +128,11 @@ export default function SimpleApp() {
     let active = true;
     const poll = () => {
       if (document.visibilityState === 'hidden') return;
-      window.llama.systemMonitor!().then((snap) => { if (active) setHardware(snap); }).catch(() => {});
+      window.llama.systemMonitor!().then((snap) => {
+        if (!active) return;
+        monitorHistory.push(snap);
+        setHardware(snap);
+      }).catch(() => {});
     };
     poll();
     const timer = window.setInterval(poll, 15000);
