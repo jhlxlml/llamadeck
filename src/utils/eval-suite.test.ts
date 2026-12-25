@@ -6,9 +6,11 @@ describe('4-dimension automated capability eval suite', () => {
     const byId = Object.fromEntries(EVAL_CASES.map((c) => [c.id, c]));
 
     expect(byId.tokenizer.grade('strawberry 中共有 3 个字母 r。').pass).toBe(true);
+    expect(byId.tokenizer.grade('strawberry 中有 **3** 个 r（前面有 1 个 r，后面有 2 个 r）。').pass).toBe(true);
     expect(byId.tokenizer.grade('一共有 2 个 r。').pass).toBe(false);
 
     expect(byId['math-trap'].grade('9.9 更大，因为 9.9 = 9.90 > 9.11。').pass).toBe(true);
+    expect(byId['math-trap'].grade('**9.9** 比 **9.11** 更大（很多人误以为 9.11 更大，但作为小数 9.90 > 9.11）。').pass).toBe(true);
     expect(byId['math-trap'].grade('9.11 更大，因为 11 > 9。').pass).toBe(false);
 
     expect(byId.commonsense.grade('应该开车去，因为你要洗的是车。').pass).toBe(true);

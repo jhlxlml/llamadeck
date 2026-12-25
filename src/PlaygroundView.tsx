@@ -180,6 +180,7 @@ export default function PlaygroundView({
   });
   const [evalRunning, setEvalRunning] = useState(false);
   const [evalReport, setEvalReport] = useState<EvalSuiteReport | null>(null);
+  const [selectedEvalId, setSelectedEvalId] = useState<string>('');
   const [evalModalOpen, setEvalModalOpen] = useState(false);
   const [evalModalTab, setEvalModalTab] = useState<'cases' | 'history'>('cases');
   const [offlineReview, setOfflineReview] = useState(false);
@@ -1166,33 +1167,57 @@ export default function PlaygroundView({
           <div className="s-eval-head">
             <div className="s-eval-score">
               <UiIcon name="shield" size={15} />
-              <strong>{evalReport.model} 综合能力报告</strong>
+              <strong title={evalReport.model}>{(evalReport.model.split(/[\\/]/).pop() || evalReport.model).replace(/\.gguf$/i, '')} 综合能力报告</strong>
               <span className={`s-tag ${evalReport.score >= 75 ? 'fit-optimal' : evalReport.score >= 50 ? 'fit-offload' : 'fit-oom'}`}>
                 {evalReport.passed} / {evalReport.total} 通过（{evalReport.score} 分）
               </span>
               <small>平均 TTFT {evalReport.avgTtftMs} ms · {evalReport.avgTps} tok/s</small>
             </div>
-            <div className="s-settings-buttons">
+            <div className="s-eval-head-actions">
               <button type="button" onClick={() => void copyEvalReport()}>
                 <UiIcon name="copy" size={13} />
                 复制报告
               </button>
-              <button type="button" className="s-close" aria-label="关闭报告" onClick={() => setEvalReport(null)}>
+              <button type="button" className="s-close" aria-label="关闭报告" onClick={() => { setEvalReport(null); setSelectedEvalId(''); }}>
                 <UiIcon name="close" size={14} />
               </button>
             </div>
           </div>
           <div className="s-eval-grid">
-            {evalReport.results.map((r) => (
-              <div key={r.id} className={`s-eval-item ${r.pass ? 'pass' : 'fail'}`}>
-                <div className="s-eval-item-top">
-                  <span>{r.dimension} · {r.title}</span>
-                  <strong>{r.pass ? '通过' : '未通过'}</strong>
-                </div>
-                <small title={r.answer}>{r.detail}</small>
-              </div>
-            ))}
+            {evalReport.results.map((r) => {
+              const active = selectedEvalId === r.id;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  className={`s-eval-item ${r.pass ? 'pass' : 'fail'} ${active ? 'is-selected' : ''}`}
+                  aria-expanded={active}
+                  onClick={() => setSelectedEvalId(active ? '' : r.id)}
+                >
+                  <div className="s-eval-item-top">
+                    <span>{r.dimension} · {r.title}</span>
+                    <strong>{r.pass ? '通过' : '未通过'}</strong>
+                  </div>
+                  <small>{r.detail} · 点击{active ? '收起' : '查看回答'}</small>
+                </button>
+              );
+            })}
           </div>
+          {selectedEvalId && (() => {
+            const detailItem = evalReport.results.find((r) => r.id === selectedEvalId);
+            if (!detailItem) return null;
+            return (
+              <div className="s-eval-answer-box">
+                <div className="s-eval-answer-head">
+                  <strong>{detailItem.dimension} · {detailItem.title}</strong>
+                  <span>TTFT {detailItem.ttftMs} ms · {detailItem.tps} tok/s</span>
+                </div>
+                <div className="s-eval-answer-body">
+                  {detailItem.answer ? <MarkdownView text={detailItem.answer} /> : <p className="s-directory-empty">（无正文输出）</p>}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
