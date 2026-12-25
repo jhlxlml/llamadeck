@@ -55,6 +55,11 @@ function registerChatIpc({ ipcMain, ensure, pool, getServer, getLastApiKey, loca
     fs.writeFileSync(benchFile(), JSON.stringify(next, null, 2));
     return next;
   });
+  ipcMain.handle('benchmarks:delete', (_event, id) => {
+    const next = readBenchmarks().filter(item => item && item.id !== id);
+    fs.writeFileSync(benchFile(), JSON.stringify(next, null, 2));
+    return next;
+  });
   ipcMain.handle('benchmarks:clear', () => {
     try { fs.rmSync(benchFile(), { force: true }); } catch {}
     return [];

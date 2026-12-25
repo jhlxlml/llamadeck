@@ -127,6 +127,14 @@ export function appendEvalHistory(report: EvalSuiteReport): EvalSuiteReport[] {
   return next;
 }
 
+export function deleteEvalHistory(id: string): EvalSuiteReport[] {
+  const next = loadEvalHistory().filter((item) => item.id !== id);
+  try {
+    window.localStorage.setItem(EVAL_HISTORY_KEY, JSON.stringify(next));
+  } catch {}
+  return next;
+}
+
 export function clearEvalHistory() {
   try {
     window.localStorage.removeItem(EVAL_HISTORY_KEY);

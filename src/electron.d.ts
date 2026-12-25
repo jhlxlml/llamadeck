@@ -60,6 +60,7 @@ declare global {
       serverSlots?: () => Promise<ServerSlot[]>;
       listBenchmarks?: () => Promise<BenchmarkRecord[]>;
       saveBenchmark?: (entry: BenchmarkRecord) => Promise<BenchmarkRecord[]>;
+      deleteBenchmark?: (id: string) => Promise<BenchmarkRecord[]>;
       clearBenchmarks?: () => Promise<BenchmarkRecord[]>;
       getLoginAutoStart?: () => Promise<boolean>;
       setLoginAutoStart?: (enabled: boolean) => Promise<boolean>;

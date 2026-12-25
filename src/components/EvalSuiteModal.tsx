@@ -2,6 +2,7 @@ import { useState } from 'react';
 import UiIcon from '../UiIcon';
 import {
   clearEvalHistory,
+  deleteEvalHistory,
   type CustomEvalCase,
   type CustomEvalRule,
   type EvalSuiteReport,
@@ -10,24 +11,31 @@ import { toastStore } from '../toast-store';
 
 export default function EvalSuiteModal({
   open,
+  initialTab = 'cases',
   customCases,
   history,
   running,
   onSaveCases,
+  onDeleteHistory,
+  onSelectHistory,
   onClearHistory,
   onRun,
   onClose,
 }: {
   open: boolean;
+  initialTab?: 'cases' | 'history';
   customCases: CustomEvalCase[];
   history: EvalSuiteReport[];
   running: boolean;
   onSaveCases: (next: CustomEvalCase[]) => void;
+  onDeleteHistory?: (next: EvalSuiteReport[]) => void;
+  onSelectHistory?: (report: EvalSuiteReport) => void;
   onClearHistory: () => void;
   onRun: (includeBuiltin: boolean) => void;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'cases' | 'history'>('cases');
+  const [tab, setTab] = useState<'cases' | 'history'>(initialTab);
+  const [expandedId, setExpandedId] = useState<string>('');
   const [title, setTitle] = useState('');
   const [dimension, setDimension] = useState('自定义');
   const [prompt, setPrompt] = useState('');
@@ -177,27 +185,94 @@ export default function EvalSuiteModal({
                 <table className="s-md-table">
                   <thead>
                     <tr>
+                      <th>时间</th>
                       <th>模型</th>
                       <th>通过率</th>
                       <th>得分</th>
-                      <th>平均 TTFT</th>
-                      <th>平均速度</th>
+                      <th>TTFT / 速度</th>
+                      <th>操作</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {history.map((h, idx) => (
-                      <tr key={h.id || idx}>
-                        <td title={h.model}>{(h.model.split(/[\\/]/).pop() || h.model).replace(/\.gguf$/i, '')}</td>
-                        <td>{h.passed}/{h.total}</td>
-                        <td><strong>{h.score}</strong></td>
-                        <td>{h.avgTtftMs} ms</td>
-                        <td>{h.avgTps} tok/s</td>
-                      </tr>
-                    ))}
+                    {history.map((h, idx) => {
+                      const rowId = h.id || String(idx);
+                      const isExpanded = expandedId === rowId;
+                      return (
+                        <tr key={rowId}>
+                          <td>{h.createdAt ? new Date(h.createdAt).toLocaleString() : '—'}</td>
+                          <td title={h.model}>{(h.model.split(/[\\/]/).pop() || h.model).replace(/\.gguf$/i, '')}</td>
+                          <td>{h.passed}/{h.total}</td>
+                          <td><strong>{h.score}</strong></td>
+                          <td>{h.avgTtftMs} ms · {h.avgTps} tok/s</td>
+                          <td>
+                            <div className="s-settings-buttons">
+                              {h.results?.length > 0 && (
+                                <button
+                                  type="button"
+                                  className="s-icon-btn-sm"
+                                  title={isExpanded ? '收起详情' : '查看逐题详情'}
+                                  aria-label={isExpanded ? '收起详情' : '查看逐题详情'}
+                                  onClick={() => setExpandedId(isExpanded ? '' : rowId)}
+                                >
+                                  <UiIcon name={isExpanded ? 'eye-off' : 'eye'} size={12} />
+                                </button>
+                              )}
+                              {onSelectHistory && (
+                                <button
+                                  type="button"
+                                  className="s-icon-btn-sm"
+                                  title="在测试台主界面打开此报告"
+                                  aria-label="在主界面打开报告"
+                                  onClick={() => {
+                                    onSelectHistory(h);
+                                    onClose();
+                                  }}
+                                >
+                                  <UiIcon name="external" size={12} />
+                                </button>
+                              )}
+                              {h.id && onDeleteHistory && (
+                                <button
+                                  type="button"
+                                  className="s-icon-btn-sm"
+                                  title="删除此条评测记录"
+                                  aria-label={`删除 ${h.model} 评测记录`}
+                                  onClick={() => {
+                                    const next = deleteEvalHistory(h.id!);
+                                    onDeleteHistory(next);
+                                    if (expandedId === rowId) setExpandedId('');
+                                    toastStore.push('已删除该条评测记录。', 'info');
+                                  }}
+                                >
+                                  <UiIcon name="trash" size={12} />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             )}
+            {expandedId && (() => {
+              const target = history.find((h, idx) => (h.id || String(idx)) === expandedId);
+              if (!target?.results?.length) return null;
+              return (
+                <div className="s-eval-grid">
+                  {target.results.map((r) => (
+                    <div key={r.id} className={`s-eval-item ${r.pass ? 'pass' : 'fail'}`}>
+                      <div className="s-eval-item-top">
+                        <span>{r.dimension} · {r.title}</span>
+                        <strong>{r.pass ? '通过' : '未通过'}</strong>
+                      </div>
+                      <small title={r.answer}>{r.detail}（{r.ttftMs}ms · {r.tps} tok/s）</small>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
             {history.length > 0 && (
               <div className="s-modal-footer">
                 <button type="button" onClick={() => void copyCompareTable()}>

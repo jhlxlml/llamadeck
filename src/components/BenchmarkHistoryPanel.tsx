@@ -5,9 +5,11 @@ import { toastStore } from '../toast-store';
 
 export default function BenchmarkHistoryPanel({
   history,
+  onDelete,
   onClear,
 }: {
   history: BenchmarkRecord[];
+  onDelete?: (id: string) => void;
   onClear: () => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -73,16 +75,30 @@ export default function BenchmarkHistoryPanel({
               <th>上下文 / GPU</th>
               <th>平均 TTFT</th>
               <th>平均速度</th>
+              {onDelete && <th aria-label="操作" />}
             </tr>
           </thead>
           <tbody>
-            {history.slice(0, 12).map((row) => (
+            {history.map((row) => (
               <tr key={row.id}>
-                <td>{new Date(row.createdAt).toLocaleTimeString()}</td>
+                <td>{new Date(row.createdAt).toLocaleString()}</td>
                 <td title={row.model}>{row.model}</td>
                 <td>{row.contextSize} / {row.gpuLayers}</td>
                 <td>{row.avgTtftMs} ms</td>
                 <td><strong>{row.avgTps} tok/s</strong></td>
+                {onDelete && (
+                  <td>
+                    <button
+                      type="button"
+                      className="s-icon-btn-sm"
+                      title="删除此条测速记录"
+                      aria-label={`删除 ${row.model} 测速记录`}
+                      onClick={() => onDelete(row.id)}
+                    >
+                      <UiIcon name="trash" size={12} />
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

@@ -181,6 +181,7 @@ export default function PlaygroundView({
   const [evalRunning, setEvalRunning] = useState(false);
   const [evalReport, setEvalReport] = useState<EvalSuiteReport | null>(null);
   const [evalModalOpen, setEvalModalOpen] = useState(false);
+  const [evalModalTab, setEvalModalTab] = useState<'cases' | 'history'>('cases');
   const [customEvalCases, setCustomEvalCases] = useState<CustomEvalCase[]>(() => loadCustomEvalCases());
   const [evalHistory, setEvalHistory] = useState<EvalSuiteReport[]>(() => loadEvalHistory());
   const [input, setInput] = useState('');
@@ -1048,10 +1049,19 @@ export default function PlaygroundView({
                 className="s-icon-btn-sm"
                 title="自定义评测题集与历史对比"
                 aria-label="自定义评测题集与历史对比"
-                onClick={() => setEvalModalOpen(true)}
+                onClick={() => { setEvalModalTab('cases'); setEvalModalOpen(true); }}
               >
                 <UiIcon name="sliders" size={13} />
               </button>
+              {evalHistory.length > 0 && (
+                <button
+                  type="button"
+                  title="查看与管理历史能力评测记录"
+                  onClick={() => { setEvalModalTab('history'); setEvalModalOpen(true); }}
+                >
+                  评测历史 ({evalHistory.length})
+                </button>
+              )}
               <button type="button" disabled={Boolean(streamingId) || benchmarking} onClick={() => void runBenchmark()} title={concurrencyAdvice.reason}>
                 <UiIcon name="activity" size={13} />
                 {benchmarking ? t.chat.benching : benchConcurrency > 1 ? `${benchConcurrency}× 压测` : t.chat.bench3}
@@ -1109,6 +1119,18 @@ export default function PlaygroundView({
       {showHistory && benchmarkHistory.length > 0 && (
         <BenchmarkHistoryPanel
           history={benchmarkHistory}
+          onDelete={async (id) => {
+            if (typeof window.llama?.deleteBenchmark === 'function') {
+              const next = await window.llama.deleteBenchmark(id);
+              setBenchmarkHistory(next);
+              if (!next.length) setShowHistory(false);
+            } else {
+              const next = benchmarkHistory.filter((item) => item.id !== id);
+              setBenchmarkHistory(next);
+              if (!next.length) setShowHistory(false);
+            }
+            toastStore.push('已删除该条测速记录。', 'info');
+          }}
           onClear={async () => {
             await window.llama?.clearBenchmarks?.();
             setBenchmarkHistory([]);
@@ -1568,7 +1590,9 @@ export default function PlaygroundView({
         onClose={() => setPromptLibOpen(false)}
       />
       <EvalSuiteModal
+        key={evalModalTab}
         open={evalModalOpen}
+        initialTab={evalModalTab}
         customCases={customEvalCases}
         history={evalHistory}
         running={evalRunning}
@@ -1576,6 +1600,8 @@ export default function PlaygroundView({
           setCustomEvalCases(next);
           saveCustomEvalCases(next);
         }}
+        onDeleteHistory={setEvalHistory}
+        onSelectHistory={setEvalReport}
         onClearHistory={() => setEvalHistory([])}
         onRun={(includeBuiltin) => void runEvalSuite(includeBuiltin)}
         onClose={() => setEvalModalOpen(false)}
