@@ -242,7 +242,7 @@ function buildPreviewDoc(kind: 'html' | 'svg', content: string): string {
   return content;
 }
 
-export default memo(function MarkdownView({ text }: { text: string }) {
+export default memo(function MarkdownView({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const blocks = splitBlocks(text);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [previewMap, setPreviewMap] = useState<Record<number, boolean>>({});
@@ -294,7 +294,7 @@ export default memo(function MarkdownView({ text }: { text: string }) {
               </div>
             )}
             <pre>
-              <code>{highlightCode(block.content, block.lang)}</code>
+              <code>{streaming ? block.content : highlightCode(block.content, block.lang)}</code>
             </pre>
           </div>
         );

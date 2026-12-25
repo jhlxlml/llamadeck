@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BenchmarkRecord, HardwareSnapshot, InstancePoolSnapshot, Model, Preset, ServerState } from './types';
 import UiIcon from './UiIcon';
 import MarkdownView from './MarkdownView';
@@ -159,25 +159,19 @@ export default function PlaygroundView({
   const [arenaResB, setArenaResB] = useState<{ id: string; content: string; error?: string; metrics?: ChatMessage['metrics'] }>({ id: '', content: '' });
   const arenaIdsRef = useRef<{ a: string; b: string }>({ a: '', b: '' });
   const arenaDoneRef = useRef<Set<string>>(new Set());
-  const [sessions, setSessions] = useState<ChatSession[]>(() => loadSessions());
-  const [sessionId, setSessionId] = useState<string>(() => {
-    const existing = loadSessions();
-    return existing[0]?.id || crypto.randomUUID();
+  const [initialBoot] = useState(() => {
+    const loadedSessions = loadSessions();
+    let prefs: { temperature?: number; topP?: number; maxTokens?: number; thinkingMode?: 'auto' | 'on' | 'off' } = {};
+    try { prefs = JSON.parse(localStorage.getItem('llamadeck_playground_prefs_v1') || '{}'); } catch {}
+    return { loadedSessions, prefs };
   });
-  const [messages, setMessages] = useState<ChatMessage[]>(() => loadSessions()[0]?.messages || []);
-  const [systemPrompt, setSystemPrompt] = useState(() => loadSessions()[0]?.systemPrompt || '');
-  const [temperature, setTemperature] = useState(() => {
-    try { const p = JSON.parse(localStorage.getItem('llamadeck_playground_prefs_v1') || '{}'); if (typeof p.temperature === 'number') return p.temperature; } catch {}
-    return preset.temperature ?? 0.7;
-  });
-  const [topP, setTopP] = useState(() => {
-    try { const p = JSON.parse(localStorage.getItem('llamadeck_playground_prefs_v1') || '{}'); if (typeof p.topP === 'number') return p.topP; } catch {}
-    return 0.95;
-  });
-  const [maxTokens, setMaxTokens] = useState(() => {
-    try { const p = JSON.parse(localStorage.getItem('llamadeck_playground_prefs_v1') || '{}'); if (typeof p.maxTokens === 'number' && p.maxTokens >= 0) return p.maxTokens; } catch {}
-    return 32768;
-  });
+  const [sessions, setSessions] = useState<ChatSession[]>(initialBoot.loadedSessions);
+  const [sessionId, setSessionId] = useState<string>(() => initialBoot.loadedSessions[0]?.id || crypto.randomUUID());
+  const [messages, setMessages] = useState<ChatMessage[]>(() => initialBoot.loadedSessions[0]?.messages || []);
+  const [systemPrompt, setSystemPrompt] = useState(() => initialBoot.loadedSessions[0]?.systemPrompt || '');
+  const [temperature, setTemperature] = useState(() => typeof initialBoot.prefs.temperature === 'number' ? initialBoot.prefs.temperature : (preset.temperature ?? 0.7));
+  const [topP, setTopP] = useState(() => typeof initialBoot.prefs.topP === 'number' ? initialBoot.prefs.topP : 0.95);
+  const [maxTokens, setMaxTokens] = useState(() => typeof initialBoot.prefs.maxTokens === 'number' && initialBoot.prefs.maxTokens >= 0 ? initialBoot.prefs.maxTokens : 32768);
   const [evalRunning, setEvalRunning] = useState(false);
   const [evalReport, setEvalReport] = useState<EvalSuiteReport | null>(null);
   const [selectedEvalId, setSelectedEvalId] = useState<string>('');
@@ -216,10 +210,9 @@ export default function PlaygroundView({
     });
   };
   const [dragOver, setDragOver] = useState(false);
-  const [thinkingMode, setThinkingMode] = useState<'auto' | 'on' | 'off'>(() => {
-    try { const p = JSON.parse(localStorage.getItem('llamadeck_playground_prefs_v1') || '{}'); if (p.thinkingMode === 'on' || p.thinkingMode === 'off') return p.thinkingMode; } catch {}
-    return 'auto';
-  });
+  const [thinkingMode, setThinkingMode] = useState<'auto' | 'on' | 'off'>(() =>
+    initialBoot.prefs.thinkingMode === 'on' || initialBoot.prefs.thinkingMode === 'off' ? initialBoot.prefs.thinkingMode : 'auto',
+  );
 
   useEffect(() => {
     try {
@@ -389,11 +382,11 @@ export default function PlaygroundView({
         }
         if (tcChunk) deltaBufRef.current.toolCalls.push(tcChunk);
         if (!deltaRafRef.current) {
-          deltaRafRef.current = window.requestAnimationFrame(flushDelta);
+          deltaRafRef.current = window.setTimeout(flushDelta, 50);
         }
       } else if (event.type === 'done') {
         if (deltaRafRef.current) {
-          window.cancelAnimationFrame(deltaRafRef.current);
+          window.clearTimeout(deltaRafRef.current);
           flushDelta();
         }
         const reasoningMs =
@@ -426,7 +419,9 @@ export default function PlaygroundView({
 
   useEffect(() => {
     const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+    if (nearBottom) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
   useEffect(() => {
@@ -970,10 +965,13 @@ export default function PlaygroundView({
 
   const shortModelName = (modelName.split(/[\\/]/).pop() || modelName).replace(/\.gguf$/i, '');
   const ctxLimit = Math.max(512, (state.preset || preset).contextSize || 4096);
-  const usedTok =
-    messages.length > 0
-      ? estimateTokens(systemPrompt) + messages.reduce((sum, m) => sum + estimateTokens(m.docContext || m.content || ''), 0)
-      : 0;
+  const usedTok = useMemo(
+    () =>
+      messages.length > 0
+        ? estimateTokens(systemPrompt) + messages.reduce((sum, m) => sum + estimateTokens(m.docContext || m.content || ''), 0)
+        : 0,
+    [messages, systemPrompt],
+  );
   const ctxPct = Math.min(100, Math.round((usedTok / ctxLimit) * 100));
   const ctxTone = ctxPct >= 88 ? 'hot' : ctxPct >= 65 ? 'warm' : 'cool';
   const fmtTok = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
@@ -1345,7 +1343,7 @@ export default function PlaygroundView({
                   </div>
                 </div>
               ) : msg.role === 'assistant' && msg.content ? (
-                <MarkdownView text={msg.content} />
+                <MarkdownView text={msg.content} streaming={streamingId === msg.id} />
               ) : (
                 msg.content ||
                 (streamingId === msg.id

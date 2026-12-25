@@ -25,6 +25,7 @@ export default defineConfig(({ command }) => {
   const nonce = command === 'serve' ? randomBytes(18).toString('base64') : '';
   return {
     base: './',
+    build: { chunkSizeWarningLimit: 700 },
     html: { cspNonce: nonce || undefined },
     plugins: [
       localCjsDevPlugin(),
