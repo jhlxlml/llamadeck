@@ -48,6 +48,7 @@ function registerAppUpdateIpc({ ipcMain, app, shell, root, ensure, getWin, getSe
     node: process.versions.node,
     platform: `${os.platform()} ${os.arch()}`,
     packaged: app.isPackaged,
+    appRoot: path.dirname(root()),
     dataRoot: root(),
     lanIps: getLanIps(),
     repoUrl: 'https://github.com/jhlxlml/llamadeck',

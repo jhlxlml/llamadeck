@@ -529,14 +529,8 @@ function registerIpc() {
       throw Error('仅允许从官方 ggml-org/llama.cpp Releases 下载发布包。');
     }
     const currentSettings = normaliseSettings(json('settings.json', {}));
-    let baseDir = currentSettings.engineDownloadDir ? currentSettings.engineDownloadDir.trim() : '';
-    if (baseDir) {
-      fs.mkdirSync(baseDir, { recursive: true });
-    } else {
-      const picked = await dialog.showOpenDialog(win, { title: '选择引擎解压存放目录', properties: ['openDirectory', 'createDirectory'] });
-      if (picked.canceled || !picked.filePaths[0]) return undefined;
-      baseDir = picked.filePaths[0];
-    }
+    const baseDir = currentSettings.engineDownloadDir?.trim() || path.join(path.dirname(root()), 'LlamacppEgine');
+    fs.mkdirSync(baseDir, { recursive: true });
     const targetDir = path.join(baseDir, name.replace(/\.zip$/i, ''));
     const zipPath = path.join(baseDir, `${name}.downloading.zip`);
     const downloadFile = (targetUrl, depth = 0) => new Promise((resolve, reject) => {
@@ -614,7 +608,7 @@ function registerIpc() {
     const current = normaliseSettings(json('settings.json', {}));
     const target =
       kind === 'engine'
-        ? current.engineDownloadDir
+        ? (current.engineDownloadDir || path.join(path.dirname(root()), 'LlamacppEgine'))
         : kind === 'model'
           ? (current.modelDownloadDir || current.modelDirectories[0] || '')
           : (current.updateDownloadDir || path.join(ensure(), 'updates'));

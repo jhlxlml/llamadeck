@@ -583,7 +583,7 @@ export default function SettingsView({
                       kind: 'engine' as const,
                       title: 'llama.cpp 引擎下载目录',
                       value: settings.engineDownloadDir || '',
-                      fallback: '未设置（每次下载前弹窗选择目录）',
+                      fallback: `默认：${appInfo?.appRoot ? `${appInfo.appRoot}\\LlamacppEgine` : 'LlamacppEgine'}`,
                     },
                     {
                       kind: 'model' as const,
@@ -616,7 +616,7 @@ export default function SettingsView({
                           选择目录
                         </button>
                       )}
-                      {(item.value || item.kind === 'update' || (item.kind === 'model' && settings.modelDirectories[0])) && (
+                      {(item.value || item.kind === 'engine' || item.kind === 'update' || (item.kind === 'model' && settings.modelDirectories[0])) && (
                         <button
                           type="button"
                           title="在资源管理器中打开"
