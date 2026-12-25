@@ -476,23 +476,25 @@ export default function SettingsView({
                 const activeEng = engines.find((e) => e.id === activeEngineId) || engines[0];
                 const parseBuild = (s?: string) => {
                   if (!s) return 0;
-                  const m = s.match(/\bb(\d{3,6})\b/i) || s.match(/version:\s*(\d{3,6})/i);
+                  const m = s.match(/(?:^|[\s_-])b(\d{3,6})(?:\b|[_-])/i) || s.match(/version:\s*(\d{3,6})\b/i);
                   return m ? Number(m[1]) : 0;
                 };
-                const latestBuild = parseBuild(releaseInfo.tag);
-                const curBuild = parseBuild(activeEng?.version) || parseBuild(activeEng?.name);
+                const assetTag = releaseInfo.assets?.map((a) => a.name.match(/llama-(b\d+)-/i)?.[1]).find(Boolean) || '';
+                const displayTag = /^b\d+/i.test(releaseInfo.tag) ? releaseInfo.tag : (assetTag || releaseInfo.tag);
+                const latestBuild = parseBuild(displayTag);
+                const curBuild = parseBuild(activeEng?.name) || parseBuild(activeEng?.path) || parseBuild(activeEng?.version);
                 const statusBadge = latestBuild && curBuild
                   ? latestBuild > curBuild
-                    ? { cls: 'accent', text: `可更新（当前 b${curBuild} → ${releaseInfo.tag}）` }
+                    ? { cls: 'accent', text: `可更新（当前 b${curBuild} → b${latestBuild}）` }
                     : { cls: '', text: `已是最新（b${curBuild}）` }
                   : null;
                 return (
                 <div className="s-release-box" role="status">
                   <div className="s-release-banner">
                     <span>
-                      Latest: <strong>{releaseInfo.tag}</strong>
+                      最新版本：<strong>{displayTag}</strong>
                       {releaseInfo.publishedAt ? ` · ${new Date(releaseInfo.publishedAt).toLocaleDateString()}` : ''}
-                      {statusBadge && <span className={`s-tag ${statusBadge.cls}`} style={{ marginLeft: 8 }}>{statusBadge.text}</span>}
+                      {statusBadge && <span className={`s-tag ${statusBadge.cls}`}>{statusBadge.text}</span>}
                     </span>
                     <button type="button" onClick={onOpenReleasePage}>{t.settings.releasePage}</button>
                   </div>

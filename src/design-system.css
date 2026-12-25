@@ -1808,6 +1808,7 @@
   border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
   font-size: 12px;
 }
+.s-release-banner > span { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .simple-app .s-release-banner button { min-height: 28px; padding: 4px 10px; font-size: 12px; }
 /* Inline preset rename */
 .s-preset-rename { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; padding-left: 10px; border-left: 1px solid var(--line); }

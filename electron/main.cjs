@@ -476,8 +476,8 @@ function registerIpc() {
   ipcMain.handle('models:tool-cancel', () => modelToolRunner.cancel());
   ipcMain.handle('engine:check-release', () => new Promise((resolve, reject) => {
     const req = https.get(
-      'https://api.github.com/repos/ggml-org/llama.cpp/releases/latest',
-      { headers: { 'User-Agent': 'LlamaDeck', Accept: 'application/vnd.github+json' }, timeout: 6000 },
+      'https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10',
+      { headers: { 'User-Agent': 'LlamaDeck', Accept: 'application/vnd.github+json' }, timeout: 8000 },
       res => {
         let raw = '';
         res.setEncoding('utf8');
@@ -485,12 +485,32 @@ function registerIpc() {
         res.on('end', () => {
           if (res.statusCode !== 200) { reject(Error(`GitHub API 返回状态 ${res.statusCode}`)); return; }
           try {
-            const data = JSON.parse(raw);
-            const assets = (Array.isArray(data.assets) ? data.assets : [])
-              .filter(a => typeof a?.name === 'string' && /win.*x64.*\.zip$/i.test(a.name) && typeof a.browser_download_url === 'string')
-              .slice(0, 8)
+            const list = JSON.parse(raw);
+            const releases = Array.isArray(list) ? list.filter(r => r && !r.draft) : [];
+            const winZipFilter = a => typeof a?.name === 'string' && /win.*x64.*\.zip$/i.test(a.name) && typeof a.browser_download_url === 'string';
+            const pick =
+              releases.find(r => /^b\d+/i.test(String(r.tag_name || '')) && Array.isArray(r.assets) && r.assets.some(winZipFilter)) ||
+              releases.find(r => Array.isArray(r.assets) && r.assets.some(winZipFilter)) ||
+              releases[0];
+            if (!pick) { reject(Error('未获取到有效的 llama.cpp 发布版本')); return; }
+            const winAssets = (Array.isArray(pick.assets) ? pick.assets : [])
+              .filter(winZipFilter)
+              .sort((a, b) => {
+                const aRt = /^cudart-/i.test(a.name) ? 1 : 0;
+                const bRt = /^cudart-/i.test(b.name) ? 1 : 0;
+                return aRt - bRt;
+              })
+              .slice(0, 10)
               .map(a => ({ name: a.name, url: a.browser_download_url, sizeMB: Math.round((Number(a.size) || 0) / 1048576) }));
-            resolve({ tag: String(data.tag_name || ''), url: String(data.html_url || 'https://github.com/ggml-org/llama.cpp/releases'), publishedAt: String(data.published_at || ''), assets });
+            const rawTag = String(pick.tag_name || '');
+            const assetBuild = winAssets.map(a => a.name.match(/llama-(b\d+)-/i)?.[1]).find(Boolean) || '';
+            const tag = /^b\d+/i.test(rawTag) ? rawTag : (assetBuild || rawTag);
+            resolve({
+              tag,
+              url: String(pick.html_url || 'https://github.com/ggml-org/llama.cpp/releases'),
+              publishedAt: String(pick.published_at || ''),
+              assets: winAssets,
+            });
           } catch (error) { reject(error); }
         });
       },
