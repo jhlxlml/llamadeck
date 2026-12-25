@@ -11,6 +11,7 @@ describe('4-dimension automated capability eval suite', () => {
 
     expect(byId['math-trap'].grade('9.9 更大，因为 9.9 = 9.90 > 9.11。').pass).toBe(true);
     expect(byId['math-trap'].grade('**9.9** 比 **9.11** 更大（很多人误以为 9.11 更大，但作为小数 9.90 > 9.11）。').pass).toBe(true);
+    expect(byId['math-trap'].grade('### 结论\n**9.9 更大。**\n\n### 说明\n9.90 > 9.11。注：如果是软件版本号，则 9.11 更大。').pass).toBe(true);
     expect(byId['math-trap'].grade('9.11 更大，因为 11 > 9。').pass).toBe(false);
 
     expect(byId.commonsense.grade('应该开车去，因为你要洗的是车。').pass).toBe(true);

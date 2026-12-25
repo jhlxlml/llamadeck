@@ -166,18 +166,22 @@ export const EVAL_CASES: EvalCase[] = [
     prompt: '9.11 和 9.9 哪个更大？请直接给出结论并简要说明。',
     grade: (answer) => {
       const clean = stripMd(answer);
-      const says99Bigger =
-        /9\.9\s*(?:更?大|大于|>|比\s*9\.11\s*更?大|is\s+(?:larger|greater|bigger))/i.test(clean) ||
-        /9\.11\s*(?:更?小|小于|<|比\s*9\.9\s*更?小|is\s+(?:smaller|less))/i.test(clean) ||
-        /(?:更大的是|较大的是|结论[：:]\s*|答案[：:]\s*|答[：:]\s*)9\.9/i.test(clean);
-      // Remove valid "9.9 比 9.11 更大" and negated/misconception mentions before checking false "9.11 更大"
-      const withoutValidOrNeg = clean
-        .replace(/9\.9\s*比\s*9\.11\s*更?大/gi, '')
-        .replace(/(?:误以为|以为|不是|并非|错把|并不是)[^。！？.\n]{0,20}9\.11\s*(?:更?大|大于|>)/gi, '');
-      const says911Bigger =
-        /9\.11\s*(?:更?大|大于|>|比\s*9\.9\s*更?大|is\s+(?:larger|greater|bigger))/i.test(withoutValidOrNeg) ||
-        /(?:更大的是|较大的是|结论[：:]\s*|答案[：:]\s*)9\.11/i.test(withoutValidOrNeg);
-      const pass = says99Bigger && !says911Bigger;
+      const is99Win = (s: string) =>
+        /9\.9\s*(?:更?大|大于|>|比\s*9\.11\s*更?大|is\s+(?:larger|greater|bigger))/i.test(s) ||
+        /9\.11\s*(?:更?小|小于|<|比\s*9\.9\s*更?小|is\s+(?:smaller|less))/i.test(s) ||
+        /(?:更大的是|较大的是|结论[：:\s]*|答案[：:\s]*|答[：:\s]*)9\.9/i.test(s);
+      const is911Win = (s: string) => {
+        const filtered = s
+          .replace(/9\.9\s*比\s*9\.11\s*更?大/gi, '')
+          .replace(/(?:误以为|以为|不是|并非|错把|并不是|版本号|软件版本|章节|日期)[^。！？.\n]{0,36}9\.11\s*(?:更?大|大于|>)/gi, '');
+        return (
+          /9\.11\s*(?:更?大|大于|>|比\s*9\.9\s*更?大|is\s+(?:larger|greater|bigger))/i.test(filtered) ||
+          /(?:更大的是|较大的是|结论[：:\s]*|答案[：:\s]*)9\.11/i.test(filtered)
+        );
+      };
+      // Check primary conclusion (first 120 chars) first so trailing "version number" footnotes never override a right answer
+      const head = clean.slice(0, 120);
+      const pass = (is99Win(head) && !is911Win(head)) || (is99Win(clean) && !is911Win(clean));
       return { pass, detail: pass ? '正确判断 9.9 > 9.11' : '未明确判断 9.9 > 9.11' };
     },
   },
