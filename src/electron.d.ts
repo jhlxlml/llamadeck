@@ -66,6 +66,7 @@ declare global {
       downloadAppUpdate?: (input: { name: string; url: string }) => Promise<{ path: string }>;
       onAppUpdateProgress?: (callback: (payload: { percent: number; received: number; total: number }) => void) => () => void;
       openDataDir?: () => Promise<string>;
+      openDownloadDir?: (kind: 'engine' | 'model' | 'update') => Promise<string>;
       inspectStorage?: () => Promise<StorageReport>;
       cleanStorage?: (targets: StorageCategoryId[]) => Promise<StorageCleanResult>;
       openExternalUrl?: (url: string) => Promise<void>;

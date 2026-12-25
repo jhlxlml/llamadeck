@@ -39,7 +39,7 @@ function getLanIps() {
   return [...new Set(ips)].sort((a, b) => rank(a) - rank(b));
 }
 
-function registerAppUpdateIpc({ ipcMain, app, shell, root, ensure, getWin }) {
+function registerAppUpdateIpc({ ipcMain, app, shell, root, ensure, getWin, getSettings }) {
   ipcMain.handle('app:info', () => ({
     name: app.getName(),
     version: app.getVersion(),
@@ -124,7 +124,8 @@ function registerAppUpdateIpc({ ipcMain, app, shell, root, ensure, getWin }) {
     if (!url.startsWith('https://github.com/jhlxlml/llamadeck/releases/download/') || !name.toLowerCase().endsWith('.zip')) {
       throw Error('仅允许从 LlamaDeck 官方 GitHub Releases 下载更新压缩包');
     }
-    const updatesDir = path.join(ensure(), 'updates');
+    const customDir = typeof getSettings === 'function' ? String(getSettings()?.updateDownloadDir || '').trim() : '';
+    const updatesDir = customDir || path.join(ensure(), 'updates');
     fs.mkdirSync(updatesDir, { recursive: true });
     const dest = path.join(updatesDir, name);
     const part = `${dest}.part`;

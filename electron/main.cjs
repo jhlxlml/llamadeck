@@ -414,10 +414,14 @@ function registerIpc() {
   ipcMain.handle('models:search-online', (_event, input) => searchGgufModels(input));
   ipcMain.handle('models:repo-files', (_event, input) => listRepoGgufFiles(input));
   ipcMain.handle('models:download', async (_event, input) => {
-    const settings = json('settings.json', { modelDirectories: [] });
-    const targetDir = typeof input?.targetDir === 'string' ? input.targetDir : settings.modelDirectories[0] || '';
-    const allowed = targetDir && settings.modelDirectories.some(dir => path.resolve(dir).toLowerCase() === path.resolve(targetDir).toLowerCase());
-    if (!allowed) throw Error('目标目录不属于当前已添加的模型目录，请先在模型库中添加目录。');
+    const settings = normaliseSettings(json('settings.json', { modelDirectories: [] }));
+    const targetDir = typeof input?.targetDir === 'string' && input.targetDir.trim()
+      ? input.targetDir.trim()
+      : settings.modelDownloadDir || settings.modelDirectories[0] || '';
+    const allowedDirs = [...settings.modelDirectories, ...(settings.modelDownloadDir ? [settings.modelDownloadDir] : [])];
+    const allowed = targetDir && allowedDirs.some(dir => path.resolve(dir).toLowerCase() === path.resolve(targetDir).toLowerCase());
+    if (!allowed) throw Error('目标目录不属于当前已添加的模型目录或默认模型下载目录，请先在设置中配置。');
+    fs.mkdirSync(targetDir, { recursive: true });
     const result = await downloadManager.download({
       id: String(input?.id || crypto.randomUUID()),
       repoId: String(input?.repoId || ''),
@@ -524,9 +528,15 @@ function registerIpc() {
     if (!url.startsWith('https://github.com/ggml-org/llama.cpp/releases/download/')) {
       throw Error('仅允许从官方 ggml-org/llama.cpp Releases 下载发布包。');
     }
-    const picked = await dialog.showOpenDialog(win, { title: '选择引擎解压存放目录', properties: ['openDirectory', 'createDirectory'] });
-    if (picked.canceled || !picked.filePaths[0]) return undefined;
-    const baseDir = picked.filePaths[0];
+    const currentSettings = normaliseSettings(json('settings.json', {}));
+    let baseDir = currentSettings.engineDownloadDir ? currentSettings.engineDownloadDir.trim() : '';
+    if (baseDir) {
+      fs.mkdirSync(baseDir, { recursive: true });
+    } else {
+      const picked = await dialog.showOpenDialog(win, { title: '选择引擎解压存放目录', properties: ['openDirectory', 'createDirectory'] });
+      if (picked.canceled || !picked.filePaths[0]) return undefined;
+      baseDir = picked.filePaths[0];
+    }
     const targetDir = path.join(baseDir, name.replace(/\.zip$/i, ''));
     const zipPath = path.join(baseDir, `${name}.downloading.zip`);
     const downloadFile = (targetUrl, depth = 0) => new Promise((resolve, reject) => {
@@ -599,10 +609,22 @@ function registerIpc() {
     app.setLoginItemSettings({ openAtLogin: Boolean(openAtLogin) });
     return Boolean(app.getLoginItemSettings().openAtLogin);
   });
-  registerAppUpdateIpc({ ipcMain, app, shell, root, ensure, getWin: () => win });
+  registerAppUpdateIpc({ ipcMain, app, shell, root, ensure, getWin: () => win, getSettings: () => normaliseSettings(json('settings.json', {})) });
+  ipcMain.handle('settings:open-download-dir', (_event, kind) => {
+    const current = normaliseSettings(json('settings.json', {}));
+    const target =
+      kind === 'engine'
+        ? current.engineDownloadDir
+        : kind === 'model'
+          ? (current.modelDownloadDir || current.modelDirectories[0] || '')
+          : (current.updateDownloadDir || path.join(ensure(), 'updates'));
+    if (!target) return '';
+    fs.mkdirSync(target, { recursive: true });
+    return shell.openPath(target);
+  });
   ipcMain.handle('storage:inspect', () => {
     const current = normaliseSettings(json('settings.json', {}));
-    return inspectStorage({ dataRoot: ensure(), modelDirectories: current.modelDirectories });
+    return inspectStorage({ dataRoot: ensure(), modelDirectories: current.modelDirectories, updateDownloadDir: current.updateDownloadDir });
   });
   ipcMain.handle('storage:clean', async (_event, targets) => {
     const list = Array.isArray(targets) ? targets : [];
@@ -613,10 +635,11 @@ function registerIpc() {
     const result = await cleanStorage({
       dataRoot: ensure(),
       modelDirectories: current.modelDirectories,
+      updateDownloadDir: current.updateDownloadDir,
       targets: list,
       clearLogs: () => logBuffer.clear(),
     });
-    const report = await inspectStorage({ dataRoot: ensure(), modelDirectories: current.modelDirectories });
+    const report = await inspectStorage({ dataRoot: ensure(), modelDirectories: current.modelDirectories, updateDownloadDir: current.updateDownloadDir });
     return { ...result, report };
   });
   ipcMain.handle('logs:open', async () => { const directory = path.join(ensure(), 'logs'); fs.mkdirSync(directory, { recursive: true }); return shell.openPath(directory); });

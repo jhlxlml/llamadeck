@@ -14,6 +14,9 @@ function normalizeSettings(value) {
     desktopNotifications: source.desktopNotifications !== false,
     gpuTempAlertC: Number.isInteger(Number(source.gpuTempAlertC)) && Number(source.gpuTempAlertC) >= 0 && Number(source.gpuTempAlertC) <= 110 ? Number(source.gpuTempAlertC) : 85,
     autoStartPresetId: text(source.autoStartPresetId),
+    engineDownloadDir: text(source.engineDownloadDir),
+    modelDownloadDir: text(source.modelDownloadDir),
+    updateDownloadDir: text(source.updateDownloadDir),
     modelMeta: source.modelMeta && typeof source.modelMeta === 'object' && !Array.isArray(source.modelMeta)
       ? Object.fromEntries(
           Object.entries(source.modelMeta)

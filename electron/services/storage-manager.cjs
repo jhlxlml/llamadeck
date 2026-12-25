@@ -113,10 +113,10 @@ async function measureModelLibraries(modelDirectories = []) {
   return { bytes, files, dirCount };
 }
 
-async function inspectStorage({ dataRoot, modelDirectories = [] }) {
+async function inspectStorage({ dataRoot, modelDirectories = [], updateDownloadDir = '' }) {
   const profileDir = path.join(dataRoot, 'electron-profile');
   const logsDir = path.join(dataRoot, 'logs');
-  const updatesDir = path.join(dataRoot, 'updates');
+  const updatesDir = updateDownloadDir || path.join(dataRoot, 'updates');
   const enginesDir = path.join(dataRoot, 'engines');
   const benchmarksFile = path.join(dataRoot, 'benchmarks.json');
 
@@ -267,7 +267,7 @@ async function removeDirectoryContents(dir) {
   return { removed, freed };
 }
 
-async function cleanStorage({ dataRoot, modelDirectories = [], targets = [], clearLogs }) {
+async function cleanStorage({ dataRoot, modelDirectories = [], updateDownloadDir = '', targets = [], clearLogs }) {
   const validTargets = [...new Set((Array.isArray(targets) ? targets : []).filter(t => CLEANABLE_TARGETS.has(t)))];
   let removedCount = 0;
   let freedBytes = 0;
@@ -294,7 +294,7 @@ async function cleanStorage({ dataRoot, modelDirectories = [], targets = [], cle
       }
       cleanedTargets.push('cache');
     } else if (target === 'updates') {
-      const res = await removeDirectoryContents(path.join(dataRoot, 'updates'));
+      const res = await removeDirectoryContents(updateDownloadDir || path.join(dataRoot, 'updates'));
       freedBytes += res.freed;
       removedCount += res.removed;
       cleanedTargets.push('updates');

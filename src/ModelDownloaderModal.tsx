@@ -14,11 +14,13 @@ const fmtGB = (bytes: number) =>
 export default function ModelDownloaderModal({
   open,
   directories,
+  defaultDownloadDir,
   onClose,
   onDownloaded,
 }: {
   open: boolean;
   directories: string[];
+  defaultDownloadDir?: string;
   onClose: () => void;
   onDownloaded: () => void;
 }) {
@@ -29,15 +31,16 @@ export default function ModelDownloaderModal({
   const [selectedRepo, setSelectedRepo] = useState('');
   const [files, setFiles] = useState<OnlineModelFile[]>([]);
   const [filesLoading, setFilesLoading] = useState(false);
-  const [targetDir, setTargetDir] = useState(() => directories[0] || '');
+  const [targetDir, setTargetDir] = useState(() => defaultDownloadDir || directories[0] || '');
   const [error, setError] = useState('');
   const [progress, setProgress] = useState<ModelDownloadProgress | null>(null);
   const [queueInfo, setQueueInfo] = useState<{ index: number; total: number } | null>(null);
   const cancelBatchRef = useRef(false);
 
   useEffect(() => {
-    if (!targetDir && directories[0]) setTargetDir(directories[0]);
-  }, [directories, targetDir]);
+    if (defaultDownloadDir) setTargetDir(defaultDownloadDir);
+    else if (!targetDir && directories[0]) setTargetDir(directories[0]);
+  }, [defaultDownloadDir, directories, targetDir]);
 
   useEffect(() => {
     if (!open || typeof window.llama?.onModelDownloadProgress !== 'function') return;

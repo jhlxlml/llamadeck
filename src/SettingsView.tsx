@@ -67,6 +67,7 @@ type SettingsViewProps = {
   onRemoveEngine: (engine: Engine) => void;
   onAddModels: () => void;
   onRemoveModels: (directory: string) => void;
+  onChangeDownloadDir?: (kind: 'engine' | 'model' | 'update', directory: string) => void;
   onExportSettings: () => void;
   onImportSettings: () => void;
   onExportWorkspace: () => void;
@@ -126,6 +127,7 @@ export default function SettingsView({
   onRemoveEngine,
   onAddModels,
   onRemoveModels,
+  onChangeDownloadDir,
   onExportSettings,
   onImportSettings,
   onExportWorkspace,
@@ -564,6 +566,71 @@ export default function SettingsView({
                   </div>
                 ))}
                 {!settings.modelDirectories.length && <p className="s-directory-empty">{t.settings.noModelDir}</p>}
+              </div>
+            </section>
+
+            <section className="s-card s-directory-card">
+              <div className="s-section-heading">
+                <div>
+                  <h2 className="s-section-title"><UiIcon name="download" />下载目录设置</h2>
+                  <p className="s-settings-desc">自定义引擎、模型及应用更新包的默认保存路径，留空则使用默认行为。</p>
+                </div>
+              </div>
+              <div className="s-directory-list">
+                {(
+                  [
+                    {
+                      kind: 'engine' as const,
+                      title: 'llama.cpp 引擎下载目录',
+                      value: settings.engineDownloadDir || '',
+                      fallback: '未设置（每次下载前弹窗选择目录）',
+                    },
+                    {
+                      kind: 'model' as const,
+                      title: 'GGUF 模型默认下载目录',
+                      value: settings.modelDownloadDir || '',
+                      fallback: settings.modelDirectories[0] ? `默认使用首个模型目录：${settings.modelDirectories[0]}` : '未设置（请先添加模型目录）',
+                    },
+                    {
+                      kind: 'update' as const,
+                      title: 'LlamaDeck 更新包下载目录',
+                      value: settings.updateDownloadDir || '',
+                      fallback: `默认：${appInfo?.dataRoot ? `${appInfo.dataRoot}\\updates` : 'LlamaDeck-data\\updates'}`,
+                    },
+                  ]
+                ).map((item) => (
+                  <div className="s-row" key={item.kind}>
+                    <span>
+                      <b>{item.title}</b>
+                      <small title={item.value || item.fallback}>{item.value || item.fallback}</small>
+                    </span>
+                    <div className="s-settings-buttons">
+                      {onChangeDownloadDir && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const picked = await window.llama?.pickFolder?.();
+                            if (picked) onChangeDownloadDir(item.kind, picked);
+                          }}
+                        >
+                          选择目录
+                        </button>
+                      )}
+                      {(item.value || item.kind === 'update' || (item.kind === 'model' && settings.modelDirectories[0])) && (
+                        <button
+                          type="button"
+                          title="在资源管理器中打开"
+                          onClick={() => void window.llama?.openDownloadDir?.(item.kind)}
+                        >
+                          打开
+                        </button>
+                      )}
+                      {item.value && onChangeDownloadDir && (
+                        <button type="button" onClick={() => onChangeDownloadDir(item.kind, '')}>恢复默认</button>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             </section>
           </>
